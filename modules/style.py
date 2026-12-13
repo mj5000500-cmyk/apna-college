@@ -16,6 +16,7 @@ I can download and stream almost **ANY** video or stream link, including:
 • `/pwjson` - Set / view PW Batch `.json` credentials
 • `/pww` - Browse & download from PW Web Portal (`pww`)
 • `/apnacollege` - Browse & download Apna College courses (`pwnexus`)
+• `/apna2` - Apna 2 — 44 Apna College batches (`delta-verse`)
 • `/setchannel` - Set target Telegram channel for batch uploads
 • `/mychannel` - View current upload channel
 • `/clearchannel` - Reset upload channel to private chat
@@ -51,6 +52,7 @@ I can download and stream almost **ANY** video or stream link:
 • `/upload` - Batch `.txt` downloader
 • `/pww` - PW Web Portal Explorer
 • `/apnacollege` - Apna College Course Explorer
+• `/apna2` - Apna 2 Course Explorer (`delta-verse`)
 • `/cp` - Classplus DRM wizard
 • `/help` - Help guide
 
@@ -75,6 +77,7 @@ I can download and stream almost **ANY** video or stream link:
 • `/upload` - Batch download links from a `.txt` file
 • `/pww` - Interactive explorer for `pww.sarkarkiiresult.online`
 • `/apnacollege` - Interactive explorer for Apna College (`pwnexus.eu.cc/apna-college`)
+• `/apna2` - Apna 2 interactive explorer (`delta-verse.xyz/apnacollege` — 44 batches)
 • `/cp` - Classplus DRM/NDRM video downloader
 • `/help` - Show this guide
 

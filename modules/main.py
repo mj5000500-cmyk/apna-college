@@ -51,6 +51,7 @@ import yt_manager
 import pw_manager
 import pww_sarkari
 import apna_college
+import apna2
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -74,6 +75,7 @@ USER_BOT_COMMANDS = [
     BotCommand("pwjson", "Set/Check PW JSON credentials"),
     BotCommand("pww", "Browse & Download from pww.sarkarkiiresult.online"),
     BotCommand("apnacollege", "Browse & Download Apna College courses"),
+    BotCommand("apna2", "Apna 2 — Browse & Download 44 Apna College batches"),
     BotCommand("setchannel", "Set default upload channel/chat"),
     BotCommand("mychannel", "Check current upload channel"),
     BotCommand("clearchannel", "Reset upload channel to DM"),
@@ -92,6 +94,7 @@ ADMIN_BOT_COMMANDS = [
     BotCommand("pwjson", "Set/Check PW JSON credentials"),
     BotCommand("pww", "Browse & Download from pww.sarkarkiiresult.online"),
     BotCommand("apnacollege", "Browse & Download Apna College courses"),
+    BotCommand("apna2", "Apna 2 — Browse & Download 44 Apna College batches"),
     BotCommand("setchannel", "Set default upload channel/chat"),
     BotCommand("mychannel", "Check current upload channel"),
     BotCommand("clearchannel", "Reset upload channel to DM"),
@@ -2171,6 +2174,499 @@ async def _handle_apc_callback(bot: Client, query: CallbackQuery):
     await query.answer()
 
 
+AP2_SESSIONS = {}
+_AP2_LIST_PER_PAGE = 12
+
+
+def _create_ap2_session(user_id: int, orig_msg: Message) -> str:
+    """Stores interactive /apna2 (delta-verse.xyz/apnacollege) browser state cleanly."""
+    while len(AP2_SESSIONS) >= 20:
+        oldest_key = next(iter(AP2_SESSIONS))
+        AP2_SESSIONS.pop(oldest_key, None)
+    tok = uuid.uuid4().hex[:8]
+    AP2_SESSIONS[tok] = {
+        "user_id": user_id,
+        "orig_msg": orig_msg,
+        "view": "home",
+        "all_batches": [],
+        "list_batches": [],
+        "series_key": "all",
+        "search_query": "",
+        "b_page": 0,
+        "cur_batch": None,
+        "p_page": 0,
+        "cur_part_idx": 0,
+        "batch_origin": "home",
+        "busy": False,
+        "started": False,
+    }
+    return tok
+
+
+def _build_ap2_dashboard(tok: str, sess: dict):
+    """Builds interactive Telegram inline menu for Apna 2 (delta-verse.xyz/apnacollege)."""
+    view = sess.get("view", "home")
+
+    if view == "batches":
+        lst = sess.get("list_batches", [])
+        page = sess.get("b_page", 0)
+        q_str = sess.get("search_query", "")
+        s_key = sess.get("series_key", "all")
+        if q_str:
+            hdr = f"🔍 <b>Apna 2 Search :</b> <code>{html.escape(q_str)}</code>"
+        else:
+            s_name = next((lbl for k, lbl in apna2.SERIES_FILTERS if k == s_key), "Batches")
+            hdr = f"🎓 <b>Apna 2 — {html.escape(s_name)}</b>"
+        text = f"{hdr}\n📚 <b>Found :</b> <code>{len(lst)}</code> batches\n\n👇 <b>Select a Batch:</b>"
+
+        total = len(lst)
+        total_pages = max(1, (total + _AP2_LIST_PER_PAGE - 1) // _AP2_LIST_PER_PAGE)
+        page = max(0, min(page, total_pages - 1))
+        start_i = page * _AP2_LIST_PER_PAGE
+        rows = []
+        for idx in range(start_i, min(total, start_i + _AP2_LIST_PER_PAGE)):
+            b = lst[idx]
+            lbl = f"📘 {_short_btn_label(b['name'], 28)} ({b.get('videoCount', 0)})"
+            rows.append([InlineKeyboardButton(lbl, callback_data=f"ap2:{tok}:b:{idx}")])
+        if total_pages > 1:
+            nav = []
+            if page > 0:
+                nav.append(InlineKeyboardButton("⬅️ Prev", callback_data=f"ap2:{tok}:bp:{page - 1}"))
+            nav.append(InlineKeyboardButton(f"📄 {page + 1}/{total_pages}", callback_data=f"ap2:{tok}:noop"))
+            if page + 1 < total_pages:
+                nav.append(InlineKeyboardButton("➡️ Next", callback_data=f"ap2:{tok}:bp:{page + 1}"))
+            rows.append(nav)
+        rows.append([
+            InlineKeyboardButton("🔍 Search", callback_data=f"ap2:{tok}:search"),
+            InlineKeyboardButton("🏠 Home", callback_data=f"ap2:{tok}:home"),
+            InlineKeyboardButton("❌ Cancel", callback_data=f"ap2:{tok}:cancel"),
+        ])
+        return text, InlineKeyboardMarkup(rows)
+
+    if view == "batch":
+        batch = sess.get("cur_batch") or {}
+        parts = batch.get("parts", [])
+        bname = html.escape(str(batch.get("name") or "Batch"))
+        tot_v = batch.get("total_videos", 0)
+        raw_notes = batch.get("raw_note_count", 0)
+        note_line = (
+            f"\nℹ️ <i>Mirror ke LearnWorlds notes (`{raw_notes}`) upstream par expired hain (`400`), lekin CS Subject PDFs (5) &amp; sabhi Lectures live hain.</i>"
+            if raw_notes else ""
+        )
+        text = (
+            f"📘 <b>Apna 2 Batch :</b> <code>{bname}</code>\n"
+            f"🆔 <b>ID :</b> <code>{html.escape(str(batch.get('id') or ''))}</code>\n\n"
+            f"🎬 <b>Live Lectures (HLS) :</b> <code>{tot_v}</code>\n"
+            f"📂 <b>Parts (100 each) :</b> <code>{len(parts)}</code>\n"
+            f"📄 <b>CS Subject PDFs :</b> <code>{len(apna2.SUBJECT_NOTE_PDFS)}</code>"
+            f"{note_line}\n\n"
+            f"👇 <b>Poora Batch download/export karein OR niche se Part chunein:</b>"
+        )
+        rows = [
+            [
+                InlineKeyboardButton(f"🎬 All Lectures ({tot_v})", callback_data=f"ap2:{tok}:dl:-1:0"),
+                InlineKeyboardButton("📦 Lectures + CS PDFs", callback_data=f"ap2:{tok}:dl:-1:1"),
+            ],
+            [
+                InlineKeyboardButton("📤 Export Batch .txt", callback_data=f"ap2:{tok}:txt:-1"),
+                InlineKeyboardButton("📄 CS PDFs Only (5)", callback_data=f"ap2:{tok}:pdfs"),
+            ],
+        ]
+        _append_grid_and_pagination(
+            rows,
+            tok,
+            parts,
+            sess.get("p_page", 0),
+            "📂",
+            lambda p, _pg: f"ap2:{tok}:p:{p['index']}",
+            lambda pg: f"ap2:{tok}:pp:{pg}",
+            prefix="ap2",
+        )
+        back_cb = f"ap2:{tok}:batches_cur" if sess.get("batch_origin") == "batches" else f"ap2:{tok}:home"
+        rows.append([
+            InlineKeyboardButton("⬅️ Back", callback_data=back_cb),
+            InlineKeyboardButton("🏠 Home", callback_data=f"ap2:{tok}:home"),
+            InlineKeyboardButton("❌ Cancel", callback_data=f"ap2:{tok}:cancel"),
+        ])
+        return text, InlineKeyboardMarkup(rows)
+
+    if view == "part":
+        batch = sess.get("cur_batch") or {}
+        parts = batch.get("parts", [])
+        p_idx = sess.get("cur_part_idx", 0)
+        part = next((p for p in parts if p["index"] == p_idx), None)
+        if part is None:
+            return "❌ <b>Part not found.</b>", InlineKeyboardMarkup([
+                [InlineKeyboardButton("⬅️ Back", callback_data=f"ap2:{tok}:b_cur")]
+            ])
+        preview_lines = "\n".join(
+            f"  {part['start'] + i}. <code>{html.escape(it['title'])}</code>"
+            for i, it in enumerate(part.get("items", [])[:6])
+        )
+        extra = max(0, len(part.get("items", [])) - 6)
+        if extra:
+            preview_lines += f"\n  <i>...aur {extra} lectures</i>"
+        text = (
+            f"📂 <b>Selected Range :</b> <code>{html.escape(part['name'])}</code>\n"
+            f"📘 <b>Batch :</b> <code>{html.escape(str(batch.get('name') or ''))}</code>\n"
+            f"🎬 <b>Lectures :</b> <code>{part.get('total', 0)}</code>\n\n"
+            + (f"📝 <b>Preview :</b>\n{preview_lines}\n\n" if preview_lines else "")
+            + "👇 <b>Download ya Export karein:</b>"
+        )
+        rows = [
+            [
+                InlineKeyboardButton(f"🎬 Download {part['name']}", callback_data=f"ap2:{tok}:dl:{p_idx}:0"),
+            ],
+            [
+                InlineKeyboardButton("📤 Export Part .txt", callback_data=f"ap2:{tok}:txt:{p_idx}"),
+            ],
+            [
+                InlineKeyboardButton("⬅️ Batch", callback_data=f"ap2:{tok}:b_cur"),
+                InlineKeyboardButton("🏠 Home", callback_data=f"ap2:{tok}:home"),
+                InlineKeyboardButton("❌ Cancel", callback_data=f"ap2:{tok}:cancel"),
+            ],
+        ]
+        return text, InlineKeyboardMarkup(rows)
+
+    if view == "pdfs":
+        text = (
+            "📄 <b>Apna College CS Subject PDFs (Live)</b>\n\n"
+            "👇 <b>Sabhi 5 PDFs ya koi ek select karke download karein:</b>"
+        )
+        rows = [[InlineKeyboardButton("📚 Download All 5 PDFs", callback_data=f"ap2:{tok}:dl_pdfs")]]
+        for idx, (ptitle, _) in enumerate(apna2.SUBJECT_NOTE_PDFS):
+            rows.append([InlineKeyboardButton(f"📄 {_short_btn_label(ptitle, 34)}", callback_data=f"ap2:{tok}:pdf:{idx}")])
+        back_cb = f"ap2:{tok}:b_cur" if sess.get("cur_batch") else f"ap2:{tok}:home"
+        rows.append([
+            InlineKeyboardButton("⬅️ Back", callback_data=back_cb),
+            InlineKeyboardButton("🏠 Home", callback_data=f"ap2:{tok}:home"),
+            InlineKeyboardButton("❌ Cancel", callback_data=f"ap2:{tok}:cancel"),
+        ])
+        return text, InlineKeyboardMarkup(rows)
+
+    # Default: home view
+    all_b = sess.get("all_batches", [])
+    tot_vids = sum(b.get("videoCount", 0) for b in all_b)
+    text = (
+        "🎓 <b>Apna 2 Explorer</b> (<code>delta-verse.xyz/apnacollege</code>)\n\n"
+        f"📚 <b>Batches Available :</b> <code>{len(all_b)}</code>\n"
+        f"🎬 <b>Total Live Lectures :</b> <code>{tot_vids:,}</code>\n"
+        f"📄 <b>CS Subject PDFs :</b> <code>{len(apna2.SUBJECT_NOTE_PDFS)}</code>\n"
+        "<i>Sigma 11/12, Sigma Prime 1/2, Delta 5-9, Alpha 2-5, Alpha Plus 1-7 &amp; Prime 1/2 sabhi listed hain.</i>\n\n"
+        "👇 <b>Series chunein ya Search karein:</b>"
+    )
+    rows = []
+    for i in range(0, len(apna2.SERIES_FILTERS), 2):
+        row = []
+        for skey, slabel in apna2.SERIES_FILTERS[i : i + 2]:
+            cnt = len(apna2.filter_batches_by_series(all_b, skey))
+            row.append(InlineKeyboardButton(
+                f"📂 {_short_btn_label(slabel, 16)} ({cnt})",
+                callback_data=f"ap2:{tok}:sr:{skey}",
+            ))
+        rows.append(row)
+    rows.append([
+        InlineKeyboardButton("🔍 Search Batch", callback_data=f"ap2:{tok}:search"),
+        InlineKeyboardButton("📄 CS PDFs (5)", callback_data=f"ap2:{tok}:pdfs"),
+    ])
+    rows.append([InlineKeyboardButton("❌ Cancel", callback_data=f"ap2:{tok}:cancel")])
+    return text, InlineKeyboardMarkup(rows)
+
+
+async def _edit_ap2_view(editable: Message, tok: str, sess: dict):
+    txt, markup = _build_ap2_dashboard(tok, sess)
+    try:
+        await editable.edit_text(txt, parse_mode=ParseMode.HTML, reply_markup=markup)
+    except Exception:
+        pass
+
+
+async def _run_ap2_search_prompt(bot: Client, query: CallbackQuery, tok: str, sess: dict):
+    editable = query.message
+    sess["busy"] = True
+    try:
+        await editable.edit_text(
+            "🔍 <b>Send Apna 2 Batch Name to Search</b>\n"
+            "(e.g. `Sigma 12`, `Sigma Prime`, `Delta 9`, `Prime`, `Alpha Plus`)\n\n"
+            "*(Send `/cancel` to go back)*",
+            parse_mode=ParseMode.HTML,
+            reply_markup=None,
+        )
+        m_q: Message = await bot.listen(editable.chat.id)
+        q_txt = (m_q.text or "").strip()
+        try:
+            await m_q.delete(True)
+        except Exception:
+            pass
+        if q_txt.lower() in ("/cancel", "cancel"):
+            sess["view"] = "home"
+            await _edit_ap2_view(editable, tok, sess)
+            return
+
+        matches = apna2.search_apna2_batches(sess.get("all_batches", []), q_txt)
+        if not matches:
+            await editable.edit_text(
+                f"❌ <b>No batches found for</b> <code>{html.escape(q_txt)}</code>.",
+                parse_mode=ParseMode.HTML,
+            )
+            await asyncio.sleep(2)
+            sess["view"] = "home"
+            await _edit_ap2_view(editable, tok, sess)
+            return
+
+        sess["search_query"] = q_txt
+        sess["list_batches"] = matches
+        sess["b_page"] = 0
+        sess["view"] = "batches"
+        await _edit_ap2_view(editable, tok, sess)
+    except Exception as exc:
+        logger.warning(f"Apna 2 search error: {exc}")
+        sess["view"] = "home"
+        await _edit_ap2_view(editable, tok, sess)
+    finally:
+        sess["busy"] = False
+
+
+async def _open_ap2_batch(editable: Message, tok: str, sess: dict, batch_id: str, origin: str):
+    loop = asyncio.get_event_loop()
+    sess["busy"] = True
+    try:
+        await editable.edit_text("⏳ <b>Loading Apna 2 Batch...</b>", parse_mode=ParseMode.HTML, reply_markup=None)
+        res = await loop.run_in_executor(None, apna2.fetch_apna2_batch_detail, batch_id)
+        if not res.get("success"):
+            await editable.edit_text(
+                f"❌ <b>{html.escape(str(res.get('error', 'Batch load failed')))}</b>",
+                parse_mode=ParseMode.HTML,
+            )
+            await asyncio.sleep(2)
+            await _edit_ap2_view(editable, tok, sess)
+            return
+        sess["batch_origin"] = origin
+        sess["cur_batch"] = res["batch"]
+        sess["p_page"] = 0
+        sess["cur_part_idx"] = 0
+        sess["view"] = "batch"
+        await _edit_ap2_view(editable, tok, sess)
+    finally:
+        sess["busy"] = False
+
+
+async def _run_ap2_action(bot: Client, query: CallbackQuery, tok: str, sess: dict, action: str, arg1: int = -1, arg2: int = 0):
+    user_id = sess["user_id"]
+    editable = query.message
+    sess["busy"] = True
+    try:
+        batch = sess.get("cur_batch") or {}
+
+        if action == "txt":
+            txt_content, counts = apna2.build_apna2_txt_export(batch, part_index=arg1)
+            if counts.get("total", 0) == 0 or not txt_content:
+                await editable.edit_text("❌ <b>No items found to export!</b>", parse_mode=ParseMode.HTML)
+                await asyncio.sleep(2)
+                await _edit_ap2_view(editable, tok, sess)
+                return
+            suffix = f"_Part_{arg1 + 1}" if arg1 >= 0 else ""
+            safe_base = re.sub(r'[\\/*?:"<>| ]+', '_', f"{batch.get('name', 'Apna2')}{suffix}").strip("_")[:60] or "apna2"
+            out_txt = f"{safe_base}.txt"
+            with open(out_txt, "w", encoding="utf-8") as f:
+                f.write(txt_content)
+            try:
+                cap = (
+                    f"📄 <b>Apna 2 Batch Extracted!</b>\n\n"
+                    f"📘 <b>Batch :</b> <code>{html.escape(str(batch.get('name') or ''))}</code>\n"
+                    f"🎬 <b>Lectures :</b> <code>{counts['videos']}</code>"
+                    + (f" | 📄 <b>CS PDFs :</b> <code>{counts['pdfs']}</code>" if counts.get("pdfs") else "")
+                    + "\n\n💡 <i>Is `.txt` file ko bot mein bhej kar part-wise bhi download kar sakte hain!</i>"
+                )
+                await bot.send_document(chat_id=editable.chat.id, document=out_txt, caption=cap, parse_mode=ParseMode.HTML)
+            finally:
+                if os.path.isfile(out_txt):
+                    os.remove(out_txt)
+            await _edit_ap2_view(editable, tok, sess)
+            return
+
+        if action == "dl_pdfs":
+            items = list(apna2.SUBJECT_NOTE_PDFS)
+            default_bname = "Apna College CS Subject Notes"
+        elif action == "pdf":
+            if arg1 < 0 or arg1 >= len(apna2.SUBJECT_NOTE_PDFS):
+                await _edit_ap2_view(editable, tok, sess)
+                return
+            items = [apna2.SUBJECT_NOTE_PDFS[arg1]]
+            default_bname = "Apna College CS Subject Notes"
+        else:
+            include_pdfs = bool(arg2)
+            items = apna2.collect_apna2_items(batch, part_index=arg1, include_subject_pdfs=include_pdfs)
+            if arg1 >= 0:
+                part = next((p for p in batch.get("parts", []) if p["index"] == arg1), None)
+                default_bname = f"{batch.get('name', 'Apna 2')} - {part['name'] if part else 'Part'}"
+            else:
+                default_bname = batch.get("name") or "Apna 2 Batch"
+
+        if not items:
+            await editable.edit_text("❌ <b>No items found!</b>", parse_mode=ParseMode.HTML)
+            await asyncio.sleep(2)
+            await _edit_ap2_view(editable, tok, sess)
+            return
+
+        allowed, _, err = db.check_access(user_id)
+        if not allowed:
+            await sess["orig_msg"].reply_text(err)
+            await _edit_ap2_view(editable, tok, sess)
+            return
+
+        sess["started"] = True
+        await run_batch_items(
+            bot,
+            sess["orig_msg"],
+            items,
+            editable=editable,
+            default_batch_name=default_bname,
+            default_token="__SKIP_TOKEN__",
+        )
+    except Exception as exc:
+        logger.exception(f"Apna 2 action error: {exc}")
+        try:
+            await sess["orig_msg"].reply_text(f"❌ **Apna 2 error:**\n`{exc}`")
+        except Exception:
+            pass
+    finally:
+        sess["busy"] = False
+
+
+async def _open_apna2_portal(bot: Client, m: Message, url: str = ""):
+    user_id = m.from_user.id
+    tok = _create_ap2_session(user_id, m)
+    sess = AP2_SESSIONS[tok]
+
+    status_msg = await m.reply_text("🎓 **Loading Apna 2 (`delta-verse.xyz/apnacollege`)...**")
+    loop = asyncio.get_event_loop()
+    res = await loop.run_in_executor(None, apna2.fetch_apna2_batches)
+    if not res.get("success"):
+        await status_msg.edit_text(
+            f"❌ **Apna 2 load failed:** `{res.get('error', 'Unknown error')}`"
+        )
+        return
+
+    sess["all_batches"] = res.get("batches", [])
+    parsed = apna2.parse_apna2_url(url) if url else {"kind": "home", "slug": ""}
+    if parsed.get("kind") == "batch" and parsed.get("slug"):
+        await _open_ap2_batch(status_msg, tok, sess, parsed["slug"], "home")
+        return
+
+    sess["view"] = "home"
+    await _edit_ap2_view(status_msg, tok, sess)
+
+
+async def _handle_ap2_callback(bot: Client, query: CallbackQuery):
+    parts = (query.data or "").split(":")
+    if len(parts) < 3:
+        await query.answer("❌ Invalid action.", show_alert=True)
+        return
+
+    tok, action = parts[1], parts[2]
+    sess = AP2_SESSIONS.get(tok)
+    if not sess:
+        await query.answer("⚠️ Session expired! Run /apna2 again.", show_alert=True)
+        return
+    if query.from_user.id != sess["user_id"]:
+        await query.answer("⛔ Yeh menu aapke liye nahi hai.", show_alert=True)
+        return
+    if action == "noop":
+        await query.answer()
+        return
+    if sess.get("started"):
+        await query.answer("⏳ Download already running for this session!", show_alert=True)
+        return
+    if action == "cancel":
+        AP2_SESSIONS.pop(tok, None)
+        await query.answer("❌ Closed")
+        try:
+            await query.message.edit_text("❌ <b>Apna 2 Menu closed.</b>", parse_mode=ParseMode.HTML, reply_markup=None)
+        except Exception:
+            pass
+        return
+    if sess.get("busy"):
+        await query.answer("⏳ Wait, loading in progress...", show_alert=True)
+        return
+
+    if action == "home":
+        await query.answer()
+        sess["view"] = "home"
+        await _edit_ap2_view(query.message, tok, sess)
+        return
+
+    if action == "pdfs":
+        await query.answer()
+        sess["view"] = "pdfs"
+        await _edit_ap2_view(query.message, tok, sess)
+        return
+
+    if action == "search":
+        await query.answer()
+        asyncio.create_task(_run_ap2_search_prompt(bot, query, tok, sess))
+        return
+
+    if action == "sr":
+        skey = parts[3] if len(parts) > 3 else "all"
+        filtered = apna2.filter_batches_by_series(sess.get("all_batches", []), skey)
+        if not filtered:
+            await query.answer("❌ Is series mein koi batch nahi mila.", show_alert=True)
+            return
+        await query.answer()
+        sess["series_key"] = skey
+        sess["search_query"] = ""
+        sess["list_batches"] = filtered
+        sess["b_page"] = 0
+        sess["view"] = "batches"
+        await _edit_ap2_view(query.message, tok, sess)
+        return
+
+    if action in ("bp", "pp"):
+        page = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else 0
+        await query.answer()
+        sess["b_page" if action == "bp" else "p_page"] = max(0, page)
+        await _edit_ap2_view(query.message, tok, sess)
+        return
+
+    if action in ("batches_cur", "b_cur"):
+        await query.answer()
+        sess["view"] = "batches" if action == "batches_cur" else "batch"
+        await _edit_ap2_view(query.message, tok, sess)
+        return
+
+    if action == "b":
+        idx = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else -1
+        lst = sess.get("list_batches", [])
+        if idx < 0 or idx >= len(lst):
+            await query.answer("❌ Batch not found.", show_alert=True)
+            return
+        await query.answer()
+        asyncio.create_task(_open_ap2_batch(query.message, tok, sess, lst[idx]["id"], "batches"))
+        return
+
+    if action == "p":
+        idx = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else -1
+        parts_list = (sess.get("cur_batch") or {}).get("parts", [])
+        if idx < 0 or idx >= len(parts_list):
+            await query.answer("❌ Part not found.", show_alert=True)
+            return
+        sess["cur_part_idx"] = parts_list[idx]["index"]
+        sess["view"] = "part"
+        await query.answer()
+        await _edit_ap2_view(query.message, tok, sess)
+        return
+
+    if action in ("dl", "txt", "pdf", "dl_pdfs"):
+        arg1 = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else -1
+        arg2 = int(parts[4]) if len(parts) > 4 and parts[4].lstrip("-").isdigit() else 0
+        await query.answer("🚀 Processing...")
+        asyncio.create_task(_run_ap2_action(bot, query, tok, sess, action, arg1, arg2))
+        return
+
+    await query.answer()
+
+
 @bot.on_callback_query()
 async def callback_handler(bot: Client, query: CallbackQuery):
     data = query.data
@@ -2188,6 +2684,9 @@ async def callback_handler(bot: Client, query: CallbackQuery):
         return
     if data and data.startswith("apc:"):
         await _handle_apc_callback(bot, query)
+        return
+    if data and data.startswith("ap2:"):
+        await _handle_ap2_callback(bot, query)
         return
 
     if data == "cp_help":
@@ -3170,6 +3669,10 @@ async def handle_direct_link(bot: Client, m: Message, raw_url: str):
         await _open_apna_portal(bot, m, url=clean_url)
         return
 
+    if apna2.is_apna2_url(clean_url):
+        await _open_apna2_portal(bot, m, url=clean_url)
+        return
+
     # Check if token is required (Classplus or PW)
     token = "no"
     extra_hint = ""
@@ -3832,6 +4335,16 @@ async def apnacollege_command_handler(bot: Client, m: Message):
         await m.reply_text(err)
         return
     await _open_apna_portal(bot, m)
+
+
+@bot.on_message(filters.command(["apna2", "apnacollege2", "deltaverse"]))
+async def apna2_command_handler(bot: Client, m: Message):
+    """Interactive browser, extractor & downloader for Apna 2 (delta-verse.xyz/apnacollege)."""
+    allowed, _, err = db.check_access(m.from_user.id)
+    if not allowed:
+        await m.reply_text(err)
+        return
+    await _open_apna2_portal(bot, m)
 
 
 @bot.on_message(filters.command(["pwjson", "setpwjson"]))
