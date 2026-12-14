@@ -4153,25 +4153,23 @@ async def run_batch_items(
             target_chat_obj = m.chat
 
     # 1B. Forum Group Topics option (NEVER saved permanently; always defaults to NO and asks every time!)
+    # Compute numbered topics over the full batch BEFORE start_idx slicing so resume matches existing topics.
+    numbered_topics = helper.number_topic_labels(topic_labels) if topic_labels else []
     use_forum_topics = False
     is_forum_target = await _is_forum_chat(bot, target_chat_obj, dest_chat)
     if is_forum_target:
-        unique_topics = []
-        seen_t = set()
-        for t_lbl in (topic_labels or []):
-            t_clean = re.sub(r"\s+", " ", str(t_lbl or "")).strip()[:120]
-            if t_clean and t_clean.lower() not in seen_t:
-                seen_t.add(t_clean.lower())
-                unique_topics.append(t_clean)
+        unique_topics = list(dict.fromkeys(numbered_topics))
 
         if unique_topics:
-            preview = ", ".join(unique_topics[:5]) + ("…" if len(unique_topics) > 5 else "")
+            preview = "\n".join(f"  <code>{html.escape(t)}</code>" for t in unique_topics[:5])
+            if len(unique_topics) > 5:
+                preview += f"\n  <i>...aur {len(unique_topics) - 5} topics</i>"
             topic_prompt = (
                 f"🗂️ <b>Forum Group Topics Detected (<code>{html.escape(str(dest_name))}</code>)</b>\n\n"
-                f"Is batch mein <b>{len(unique_topics)} Topics/Folders</b> mile hain:\n"
-                f"<code>{html.escape(preview)}</code>\n\n"
+                f"Is batch mein <b>{len(unique_topics)} Topics/Folders</b> mile hain (numbered order):\n"
+                f"{preview}\n\n"
                 f"Kya aap chahte hain ki bot group mein <b>alag-alag Topics create kare</b> aur har video/PDF uske Topic mein upload kare?\n\n"
-                f"• Send <code>yes</code> (ya <code>ha</code> / <code>topic</code>) — Separate Topics create karke upload karein\n"
+                f"• Send <code>yes</code> (ya <code>ha</code> / <code>topic</code>) — Numbered Topics create karke upload karein\n"
                 f"• Send <code>no</code> (ya <code>skip</code>) — Bina Topics banaye normal upload karein\n\n"
                 f"<i>(Default: <code>no</code> — ye option kabhi permanent enable nahi rehta, har baar aapse poocha jayega)</i>"
             )
@@ -4334,8 +4332,8 @@ async def run_batch_items(
         curr_thread_id = None
         curr_topic_title = ""
         if use_forum_topics:
-            raw_tp = topic_labels[i] if (topic_labels and i < len(topic_labels)) else ""
-            curr_topic_title = re.sub(r"\s+", " ", str(raw_tp or batch_name or "General")).strip()[:120] or "General"
+            raw_tp = numbered_topics[i] if (numbered_topics and i < len(numbered_topics)) else ""
+            curr_topic_title = re.sub(r"\s+", " ", str(raw_tp or batch_name or "1. General")).strip()[:128] or "1. General"
             curr_thread_id, use_forum_topics = await _ensure_forum_topic_thread(
                 bot, m, dest_chat, user_id, curr_topic_title, session_topic_cache
             )

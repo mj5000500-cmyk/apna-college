@@ -392,6 +392,27 @@ def get_txt_tree_topics(tree: dict, node_id: int = 0, mode: str = "all") -> list
     return topics
 
 
+def number_topic_labels(topic_labels: list[str]) -> list[str]:
+    """Numbers unique topics sequentially ('1. Topic', '2. Topic') while stripping redundant list digits."""
+    if not topic_labels:
+        return []
+    key_to_numbered: dict[str, str] = {}
+    counter = 0
+    out: list[str] = []
+    for raw in topic_labels:
+        clean = re.sub(r"\s+", " ", str(raw or "")).strip()[:120] or "General"
+        key = clean.lower()
+        if key not in key_to_numbered:
+            counter += 1
+            # Strip list prefixes like '1. ', '4.History', or '03) ' without breaking decimals like '2.5D' or years
+            stripped = re.sub(r"^\d{1,3}(?:\s*[.)]\s+|\s*\.(?=[A-Za-z]))", "", clean).strip() or clean
+            prefix = f"{counter}. "
+            max_body = max(1, 128 - len(prefix))
+            key_to_numbered[key] = f"{prefix}{stripped[:max_body]}"
+        out.append(key_to_numbered[key])
+    return out
+
+
 def get_txt_tree_items(tree: dict, node_id: int = 0, mode: str = "all") -> tuple[list, dict, str]:
     """Extracts filtered (title, url) list, node dict, and suggested batch label for a TXT tree node."""
     nodes = tree.get("nodes", {})
