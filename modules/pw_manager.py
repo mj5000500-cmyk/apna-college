@@ -352,6 +352,7 @@ def parse_pw_json_items(
     token = str(data.get("token") or "").strip()
 
     items: List[Tuple[str, str]] = []
+    topic_labels: List[str] = []
     videos_count = 0
     notes_count = 0
     dpp_count = 0
@@ -367,18 +368,30 @@ def parse_pw_json_items(
             continue
         if subject_id and s_id != subject_id:
             continue
+        subj_name = _get_subject_name(subj, idx)
         if subject_index is not None or subject_id:
-            selected_subject = _get_subject_name(subj, idx)
+            selected_subject = subj_name
 
-        sub_items, v_cnt, n_cnt, d_cnt, t_name = _collect_subject_items(
-            subj, batch_id, mode=mode, seen_urls=seen_urls, topic_index=topic_index
-        )
-        if t_name:
-            selected_topic = t_name
-        items.extend(sub_items)
-        videos_count += v_cnt
-        notes_count += n_cnt
-        dpp_count += d_cnt
+        for t_idx, topic in enumerate(subj.get("topics", [])):
+            if not isinstance(topic, dict):
+                continue
+            if topic_index is not None and t_idx != topic_index:
+                continue
+            t_name = _get_topic_name(topic, t_idx)
+            if topic_index is not None:
+                selected_topic = t_name
+
+            t_items, tv, tn, td = _collect_topic_items(
+                topic, batch_id, s_id, mode=mode, seen_urls=seen_urls
+            )
+            if t_items:
+                lbl = f"{subj_name} - {t_name}" if subject_index is None and not subject_id else t_name
+                lbl = re.sub(r"\s+", " ", lbl).strip()[:120]
+                items.extend(t_items)
+                topic_labels.extend([lbl] * len(t_items))
+                videos_count += tv
+                notes_count += tn
+                dpp_count += td
 
     return {
         "success": True,
@@ -388,6 +401,7 @@ def parse_pw_json_items(
         "selected_topic": selected_topic,
         "token": token,
         "items": items,
+        "topic_labels": topic_labels,
         "stats": {
             "videos": videos_count,
             "notes": notes_count,

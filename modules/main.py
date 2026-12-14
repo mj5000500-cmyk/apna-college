@@ -434,6 +434,7 @@ async def _launch_pw_json_download(
     editable: Message,
     default_batch_name: str,
     default_token: str,
+    topic_labels: list = None,
 ):
     try:
         try:
@@ -447,6 +448,7 @@ async def _launch_pw_json_download(
             editable=editable,
             default_batch_name=default_batch_name,
             default_token=default_token,
+            topic_labels=topic_labels,
         )
     except Exception as ex:
         logger.exception(f"PW JSON batch task error: {ex}")
@@ -599,6 +601,7 @@ async def _handle_pw_json_callback(bot: Client, query: CallbackQuery):
                 query.message,
                 bname,
                 sess.get("token") or "",
+                topic_labels=parsed.get("topic_labels"),
             )
         )
         return
@@ -772,6 +775,7 @@ async def _handle_txt_callback(bot: Client, query: CallbackQuery):
             return
 
         items, _, batch_label = helper.get_txt_tree_items(tree, node_id=nid, mode=mode)
+        topic_labels = helper.get_txt_tree_topics(tree, node_id=nid, mode=mode)
         if not items:
             await query.answer(f"❌ Is selection mein koi {mode.upper()} item nahi hai!", show_alert=True)
             return
@@ -795,6 +799,7 @@ async def _handle_txt_callback(bot: Client, query: CallbackQuery):
                 query.message,
                 batch_label,
                 "",
+                topic_labels=topic_labels,
             )
         )
         return
@@ -1960,6 +1965,7 @@ async def _run_apc_action(
             return
 
         # Direct Download action via shared run_batch_items (channel select + resume + beautiful captions + error alerts)
+        apc_topics = None
         if scope == "bundle":
             await editable.edit_text(
                 "⏳ <b>Collecting all courses inside Bundle...</b>",
@@ -1968,14 +1974,21 @@ async def _run_apc_action(
             )
             agg = await loop.run_in_executor(None, apna_college.collect_bundle_items, bundle.get("slug", ""), mode)
             items = agg.get("items", []) if agg.get("success") else []
+            if agg.get("success"):
+                apc_topics = []
+                for c_obj in agg.get("courses", []):
+                    for sec_t in apna_college.collect_course_topics(c_obj, section_index=-1, mode=mode):
+                        apc_topics.append(f"{c_obj.get('title', 'Course')} - {sec_t}"[:120])
             default_bname = bundle.get("title") or "Apna College Bundle"
         elif scope == "topic":
             sec_idx = sess.get("cur_section_idx", 0)
             sec = next((s for s in course.get("sections", []) if s["index"] == sec_idx), None)
             items = apna_college.collect_course_items(course, section_index=sec_idx, mode=mode)
+            apc_topics = apna_college.collect_course_topics(course, section_index=sec_idx, mode=mode)
             default_bname = f"{course.get('title', 'Apna College')} - {sec['title'] if sec else 'Topic'}"
         else:
             items = apna_college.collect_course_items(course, section_index=-1, mode=mode)
+            apc_topics = apna_college.collect_course_topics(course, section_index=-1, mode=mode)
             default_bname = course.get("title") or "Apna College Course"
 
         if not items:
@@ -1998,6 +2011,7 @@ async def _run_apc_action(
             editable=editable,
             default_batch_name=default_bname,
             default_token="__SKIP_TOKEN__",
+            topic_labels=apc_topics,
         )
     except Exception as exc:
         logger.exception(f"Apna College action error: {exc}")
@@ -2485,18 +2499,22 @@ async def _run_ap2_action(bot: Client, query: CallbackQuery, tok: str, sess: dic
             await _edit_ap2_view(editable, tok, sess)
             return
 
+        ap2_topics = None
         if action == "dl_pdfs":
             items = list(apna2.SUBJECT_NOTE_PDFS)
+            ap2_topics = ["CS Subject Notes PDF"] * len(items)
             default_bname = "Apna College CS Subject Notes"
         elif action == "pdf":
             if arg1 < 0 or arg1 >= len(apna2.SUBJECT_NOTE_PDFS):
                 await _edit_ap2_view(editable, tok, sess)
                 return
             items = [apna2.SUBJECT_NOTE_PDFS[arg1]]
+            ap2_topics = ["CS Subject Notes PDF"]
             default_bname = "Apna College CS Subject Notes"
         else:
             include_pdfs = bool(arg2)
             items = apna2.collect_apna2_items(batch, part_index=arg1, include_subject_pdfs=include_pdfs)
+            ap2_topics = apna2.collect_apna2_topics(batch, part_index=arg1, include_subject_pdfs=include_pdfs)
             if arg1 >= 0:
                 part = next((p for p in batch.get("parts", []) if p["index"] == arg1), None)
                 default_bname = f"{batch.get('name', 'Apna 2')} - {part['name'] if part else 'Part'}"
@@ -2523,6 +2541,7 @@ async def _run_ap2_action(bot: Client, query: CallbackQuery, tok: str, sess: dic
             editable=editable,
             default_batch_name=default_bname,
             default_token="__SKIP_TOKEN__",
+            topic_labels=ap2_topics,
         )
     except Exception as exc:
         logger.exception(f"Apna 2 action error: {exc}")
@@ -3762,6 +3781,158 @@ async def download_command_handler(bot: Client, m: Message):
         await handle_direct_link(bot, m, raw_url)
 
 
+async def _is_forum_chat(bot: Client, chat_obj, dest_chat) -> bool:
+    """Detects whether dest_chat is a Telegram Supergroup with Topics (Forum) enabled."""
+    if isinstance(dest_chat, int) and dest_chat > 0:
+        return False
+    if chat_obj is not None:
+        if getattr(chat_obj, "is_forum", False):
+            return True
+        ctype = str(getattr(chat_obj, "type", "")).lower()
+        if ctype.endswith("channel") and "supergroup" not in ctype:
+            return False
+
+    # Bot API fallback for older Pyrogram versions that omit Chat.is_forum
+    if not BOT_TOKEN:
+        return False
+    try:
+        async with ClientSession() as session:
+            async with session.get(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/getChat",
+                params={"chat_id": str(dest_chat)},
+                timeout=15,
+            ) as resp:
+                data = await resp.json()
+        if data.get("ok") and isinstance(data.get("result"), dict):
+            return bool(data["result"].get("is_forum", False))
+    except Exception as exc:
+        logger.debug(f"getChat forum check error for {dest_chat}: {exc}")
+    return False
+
+
+async def _create_forum_topic_api(dest_chat, title: str) -> int:
+    """Creates a Telegram Forum Topic via Bot API and returns its exact message_thread_id."""
+    clean_title = re.sub(r"\s+", " ", str(title or "Topic")).strip()[:128] or "Topic"
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/createForumTopic"
+    last_err = "Unknown error"
+    async with ClientSession() as session:
+        for _ in range(4):
+            async with session.post(url, json={"chat_id": dest_chat, "name": clean_title}, timeout=20) as resp:
+                data = await resp.json()
+            if data.get("ok") and isinstance(data.get("result"), dict) and data["result"].get("message_thread_id"):
+                return int(data["result"]["message_thread_id"])
+            if data.get("error_code") == 429:
+                wait_sec = int((data.get("parameters") or {}).get("retry_after") or 5)
+                await asyncio.sleep(min(wait_sec + 1, 60))
+                continue
+            last_err = data.get("description") or f"HTTP {resp.status}"
+            break
+    raise RuntimeError(last_err)
+
+
+def _is_topic_thread_error(err: Exception) -> bool:
+    up = str(err).upper()
+    return any(tok in up for tok in ("TOPIC_DELETED", "TOPIC_CLOSED", "TOPIC_ID_INVALID", "MESSAGE_THREAD_NOT_FOUND", "THREAD NOT FOUND"))
+
+
+def _is_topic_perm_error(err: Exception) -> bool:
+    up = str(err).upper()
+    return any(tok in up for tok in ("NOT ENOUGH RIGHTS", "CHAT_ADMIN_REQUIRED", "RIGHT_FORBIDDEN", "ADMINISTRATOR"))
+
+
+async def _ensure_forum_topic_thread(
+    bot: Client,
+    m: Message,
+    dest_chat,
+    user_id: int,
+    topic_title: str,
+    session_cache: dict,
+    force_refresh: bool = False,
+) -> tuple[int | None, bool]:
+    """Resolves or creates a Forum Topic thread_id, caching in memory and SQLite across resumes."""
+    t_key = db.normalize_topic_key(topic_title)
+    if not force_refresh:
+        if t_key in session_cache:
+            return session_cache[t_key], True
+        saved_tid = db.get_forum_topic_id(user_id, str(dest_chat), topic_title)
+        if saved_tid:
+            session_cache[t_key] = saved_tid
+            return saved_tid, True
+    else:
+        session_cache.pop(t_key, None)
+        db.delete_forum_topic_id(user_id, str(dest_chat), topic_title)
+
+    while True:
+        try:
+            tid = await _create_forum_topic_api(dest_chat, topic_title)
+            session_cache[t_key] = tid
+            db.save_forum_topic_id(user_id, str(dest_chat), topic_title, tid)
+            await asyncio.sleep(0.25)
+            return tid, True
+        except Exception as exc:
+            if not _is_topic_perm_error(exc):
+                logger.warning(f"Topic creation failed for '{topic_title}' in {dest_chat}: {exc}")
+                return None, True
+            try:
+                warn_msg = await m.reply_text(
+                    f"⚠️ <b>Topic Create Nahi Ho Paya (<code>{html.escape(topic_title)}</code>)</b>\n"
+                    f"<i>Error: {html.escape(str(exc))}</i>\n\n"
+                    f"Bot ko Group Admin mein <b>'Manage Topics'</b> permission dein:\n"
+                    f"• Permission ON karke <code>retry</code> bhejein\n"
+                    f"• Ya <code>skip</code> bhejein General chat mein upload karne ke liye",
+                    parse_mode=ParseMode.HTML,
+                )
+                ans: Message = await bot.listen(m.chat.id)
+                ans_txt = (ans.text or "").strip().lower()
+                await ans.delete(True)
+                await warn_msg.delete(True)
+                if ans_txt in ("retry", "ok", "yes", "ha", "haan"):
+                    continue
+            except Exception:
+                pass
+            return None, False
+
+
+async def _upload_with_topic_recovery(
+    send_coro_factory,
+    bot: Client,
+    m: Message,
+    dest_chat,
+    user_id: int,
+    topic_title: str,
+    session_cache: dict,
+    thread_id: int | None,
+    topic_mode: bool,
+    local_file_path: str,
+) -> tuple[int | None, bool]:
+    """Runs a Telegram upload with FloodWait handling and deleted-Forum-Topic recovery."""
+    curr_tid = thread_id
+    curr_mode = topic_mode
+    for attempt in range(3):
+        try:
+            await send_coro_factory(curr_tid)
+            return curr_tid, curr_mode
+        except FloodWait as fw:
+            if attempt >= 2:
+                raise
+            await asyncio.sleep(fw.value)
+        except Exception as send_err:
+            if (
+                attempt == 0
+                and curr_mode
+                and curr_tid
+                and _is_topic_thread_error(send_err)
+                and local_file_path
+                and os.path.isfile(local_file_path)
+            ):
+                curr_tid, curr_mode = await _ensure_forum_topic_thread(
+                    bot, m, dest_chat, user_id, topic_title, session_cache, force_refresh=True
+                )
+                continue
+            raise
+    return curr_tid, curr_mode
+
+
 async def notify_failure(
     bot: Client,
     m: Message,
@@ -3770,9 +3941,10 @@ async def notify_failure(
     title: str,
     batch_name: str,
     url: str,
-    reason: str
+    reason: str,
+    message_thread_id: int = None,
 ):
-    """Sends a formatted failure alert to BOTH user's DM and target channel with index and URL."""
+    """Sends a formatted failure alert to BOTH user's DM and target channel/topic with index and URL."""
     fail_text = (
         f"⚠️ <b>[ DOWNLOAD FAILED ALERT ]</b> ⚠️\n\n"
         f"🔢 <b>Index No :</b> <code>{str(index).zfill(3)}</code>\n"
@@ -3788,16 +3960,28 @@ async def notify_failure(
     except Exception as err:
         logger.warning(f"Failed to send failure alert to DM: {err}")
 
-    # 2. Send to target channel if different from DM
+    # 2. Send to target channel/group (and inside Topic if enabled) if different from DM
     if dest_chat and str(dest_chat) != str(m.chat.id):
         try:
             await bot.send_message(
                 chat_id=dest_chat,
                 text=fail_text,
                 parse_mode=ParseMode.HTML,
-                disable_web_page_preview=True
+                disable_web_page_preview=True,
+                **helper.thread_reply_kwargs(message_thread_id),
             )
         except Exception as err:
+            if message_thread_id and _is_topic_thread_error(err):
+                try:
+                    await bot.send_message(
+                        chat_id=dest_chat,
+                        text=fail_text,
+                        parse_mode=ParseMode.HTML,
+                        disable_web_page_preview=True,
+                    )
+                    return
+                except Exception:
+                    pass
             logger.warning(f"Failed to send failure alert to channel {dest_chat}: {err}")
 
 
@@ -3892,9 +4076,10 @@ async def run_batch_items(
     items: list,
     editable: Message = None,
     default_batch_name: str = "",
-    default_token: str = ""
+    default_token: str = "",
+    topic_labels: list = None,
 ):
-    """Shared interactive wizard & downloader for batch items (from .txt or .json)."""
+    """Shared interactive wizard & downloader for batch items (from .txt, .json, or portals)."""
     user_id = m.from_user.id
     allowed, rem, err = db.check_access(user_id)
     if not allowed:
@@ -3943,6 +4128,7 @@ async def run_batch_items(
 
     dest_chat = m.chat.id
     dest_name = "This Chat"
+    target_chat_obj = m.chat
 
     if raw_ch.lower() in ("ok", "yes", "default", "saved") and saved_ch:
         raw_ch = saved_ch
@@ -3953,6 +4139,7 @@ async def run_batch_items(
             test_chat = await bot.get_chat(target_val)
             dest_chat = test_chat.id
             dest_name = test_chat.title or test_chat.username or str(dest_chat)
+            target_chat_obj = test_chat
             db.set_user_dump_channel(user_id, str(dest_chat))
             await m.reply_text(f"✅ <b>Target Channel Selected:</b> <b>{dest_name}</b> (<code>{dest_chat}</code>)")
         except Exception as ex:
@@ -3963,6 +4150,51 @@ async def run_batch_items(
             )
             dest_chat = m.chat.id
             dest_name = "This Chat"
+            target_chat_obj = m.chat
+
+    # 1B. Forum Group Topics option (NEVER saved permanently; always defaults to NO and asks every time!)
+    use_forum_topics = False
+    is_forum_target = await _is_forum_chat(bot, target_chat_obj, dest_chat)
+    if is_forum_target:
+        unique_topics = []
+        seen_t = set()
+        for t_lbl in (topic_labels or []):
+            t_clean = re.sub(r"\s+", " ", str(t_lbl or "")).strip()[:120]
+            if t_clean and t_clean.lower() not in seen_t:
+                seen_t.add(t_clean.lower())
+                unique_topics.append(t_clean)
+
+        if unique_topics:
+            preview = ", ".join(unique_topics[:5]) + ("…" if len(unique_topics) > 5 else "")
+            topic_prompt = (
+                f"🗂️ <b>Forum Group Topics Detected (<code>{html.escape(str(dest_name))}</code>)</b>\n\n"
+                f"Is batch mein <b>{len(unique_topics)} Topics/Folders</b> mile hain:\n"
+                f"<code>{html.escape(preview)}</code>\n\n"
+                f"Kya aap chahte hain ki bot group mein <b>alag-alag Topics create kare</b> aur har video/PDF uske Topic mein upload kare?\n\n"
+                f"• Send <code>yes</code> (ya <code>ha</code> / <code>topic</code>) — Separate Topics create karke upload karein\n"
+                f"• Send <code>no</code> (ya <code>skip</code>) — Bina Topics banaye normal upload karein\n\n"
+                f"<i>(Default: <code>no</code> — ye option kabhi permanent enable nahi rehta, har baar aapse poocha jayega)</i>"
+            )
+        else:
+            topic_prompt = (
+                f"🗂️ <b>Forum Group Topics Detected (<code>{html.escape(str(dest_name))}</code>)</b>\n\n"
+                f"Kya aap Batch Name ka <b>ek separate Topic</b> group mein create karke sabhi files usme upload karna chahte hain?\n\n"
+                f"• Send <code>yes</code> (ya <code>ha</code> / <code>topic</code>) — Topic create karke upload karein\n"
+                f"• Send <code>no</code> (ya <code>skip</code>) — General mein normal upload karein\n\n"
+                f"<i>(Default: <code>no</code> — ye option har baar aapse poocha jayega)</i>"
+            )
+
+        await editable.edit(topic_prompt, parse_mode=ParseMode.HTML)
+        input_tp: Message = await bot.listen(editable.chat.id)
+        ans_tp = (input_tp.text or "").strip().lower()
+        await input_tp.delete(True)
+        use_forum_topics = ans_tp in ("yes", "y", "ha", "haan", "topic", "topics", "on", "enable")
+        mode_note = (
+            "🗂️ <b>Topic Mode: ON</b> (is batch ke liye separate Topics banenge)"
+            if use_forum_topics
+            else "➡️ <b>Topic Mode: OFF</b> (normal upload hoga)"
+        )
+        await m.reply_text(mode_note, parse_mode=ParseMode.HTML)
 
     # Check for previous progress on this batch & channel
     batch_hash = helper.compute_batch_hash(items)
@@ -4073,6 +4305,7 @@ async def run_batch_items(
     success_count = 0
     fail_count = 0
     loop = asyncio.get_event_loop()
+    session_topic_cache = {}
 
     for i in range(count - 1, len(items)):
         # Check quota again before each download for free users
@@ -4098,6 +4331,15 @@ async def run_batch_items(
             clean_title = f"Item_{str(count).zfill(3)}"
         name = f"{str(count).zfill(3)}) {clean_title}"
 
+        curr_thread_id = None
+        curr_topic_title = ""
+        if use_forum_topics:
+            raw_tp = topic_labels[i] if (topic_labels and i < len(topic_labels)) else ""
+            curr_topic_title = re.sub(r"\s+", " ", str(raw_tp or batch_name or "General")).strip()[:120] or "General"
+            curr_thread_id, use_forum_topics = await _ensure_forum_topic_thread(
+                bot, m, dest_chat, user_id, curr_topic_title, session_topic_cache
+            )
+
         cc1 = Ashu.format_doc_caption(str(count).zfill(3), clean_title, batch_name, raw_c)
 
         # Handling PDFs / Docs FIRST (before any video platform checks)
@@ -4107,29 +4349,24 @@ async def run_batch_items(
             ka = None
             try:
                 ka = await helper.download(url, name)
-                await bot.send_document(chat_id=dest_chat, document=ka, caption=cc1, parse_mode=ParseMode.HTML)
+                curr_thread_id, use_forum_topics = await _upload_with_topic_recovery(
+                    lambda tid: bot.send_document(
+                        chat_id=dest_chat,
+                        document=ka,
+                        caption=cc1,
+                        parse_mode=ParseMode.HTML,
+                        **helper.thread_reply_kwargs(tid),
+                    ),
+                    bot, m, dest_chat, user_id, curr_topic_title, session_topic_cache,
+                    curr_thread_id, use_forum_topics, ka,
+                )
                 success_count += 1
                 db.save_batch_progress(user_id, str(dest_chat), batch_hash, batch_name, count, len(items))
                 count += 1
                 if not db.is_paid(user_id):
                     db.increment_downloads(user_id, 1)
-            except FloodWait as e:
-                await asyncio.sleep(e.value)
-                try:
-                    if ka and os.path.isfile(ka):
-                        await bot.send_document(chat_id=dest_chat, document=ka, caption=cc1, parse_mode=ParseMode.HTML)
-                        success_count += 1
-                        db.save_batch_progress(user_id, str(dest_chat), batch_hash, batch_name, count, len(items))
-                        count += 1
-                        if not db.is_paid(user_id):
-                            db.increment_downloads(user_id, 1)
-                except Exception as err:
-                    await notify_failure(bot, m, dest_chat, count, clean_title, batch_name, url, str(err))
-                    fail_count += 1
-                    db.save_batch_progress(user_id, str(dest_chat), batch_hash, batch_name, count, len(items))
-                    count += 1
             except Exception as e:
-                await notify_failure(bot, m, dest_chat, count, clean_title, batch_name, url, str(e))
+                await notify_failure(bot, m, dest_chat, count, clean_title, batch_name, url, str(e), message_thread_id=curr_thread_id)
                 fail_count += 1
                 db.save_batch_progress(user_id, str(dest_chat), batch_hash, batch_name, count, len(items))
                 count += 1
@@ -4175,7 +4412,7 @@ async def run_batch_items(
                 cp_keys.extend(sign_res.get("keys", []))
                 media_type = sign_res.get("media_type", "Classplus Video")
             elif cp_tok:
-                await notify_failure(bot, m, dest_chat, count, clean_title, batch_name, url, sign_res.get('error', 'Signing failed'))
+                await notify_failure(bot, m, dest_chat, count, clean_title, batch_name, url, sign_res.get('error', 'Signing failed'), message_thread_id=curr_thread_id)
                 fail_count += 1
                 db.save_batch_progress(user_id, str(dest_chat), batch_hash, batch_name, count, len(items))
                 count += 1
@@ -4191,7 +4428,7 @@ async def run_batch_items(
                 cp_keys.extend(pww_res.get("keys", []))
                 media_type = pww_res.get("media_type", "PWW Portal")
             else:
-                await notify_failure(bot, m, dest_chat, count, clean_title, batch_name, url, pww_res.get("error", "PWW resolve failed"))
+                await notify_failure(bot, m, dest_chat, count, clean_title, batch_name, url, pww_res.get("error", "PWW resolve failed"), message_thread_id=curr_thread_id)
                 fail_count += 1
                 db.save_batch_progress(user_id, str(dest_chat), batch_hash, batch_name, count, len(items))
                 count += 1
@@ -4212,7 +4449,7 @@ async def run_batch_items(
                 cp_keys.extend(pw_res.get("keys", []))
                 media_type = "PhysicsWallah (Play API)"
             elif "pw.sarkarkiiresult.online" in original_pw_url.lower():
-                await notify_failure(bot, m, dest_chat, count, clean_title, batch_name, original_pw_url, pw_res.get("error", "PW Play API failed"))
+                await notify_failure(bot, m, dest_chat, count, clean_title, batch_name, original_pw_url, pw_res.get("error", "PW Play API failed"), message_thread_id=curr_thread_id)
                 fail_count += 1
                 db.save_batch_progress(user_id, str(dest_chat), batch_hash, batch_name, count, len(items))
                 count += 1
@@ -4272,13 +4509,21 @@ async def run_batch_items(
             or "playlist" in url.lower()
         ) and "youtu" not in url.lower()
 
+        res_file = ""
         try:
             if use_n_m3u8dl:
                 res_file = await helper.download_drm_mpd(url, name, keys=cp_keys, quality=raw_q, fallback_url=pw_fallback_url)
             else:
                 res_file = await helper.download_video(url, cmd, name)
 
-            await helper.send_vid(bot, m, cc, res_file, thumb, name, prog, target_chat_id=dest_chat)
+            curr_thread_id, use_forum_topics = await _upload_with_topic_recovery(
+                lambda tid: helper.send_vid(
+                    bot, m, cc, res_file, thumb, name, prog,
+                    target_chat_id=dest_chat, message_thread_id=tid,
+                ),
+                bot, m, dest_chat, user_id, curr_topic_title, session_topic_cache,
+                curr_thread_id, use_forum_topics, res_file,
+            )
             success_count += 1
             db.save_batch_progress(user_id, str(dest_chat), batch_hash, batch_name, count, len(items))
             count += 1
@@ -4296,7 +4541,12 @@ async def run_batch_items(
                 await prog.delete(True)
             except Exception:
                 pass
-            await notify_failure(bot, m, dest_chat, count, clean_title, batch_name, url, str(e))
+            if res_file and os.path.isfile(res_file):
+                try:
+                    os.remove(res_file)
+                except Exception:
+                    pass
+            await notify_failure(bot, m, dest_chat, count, clean_title, batch_name, url, str(e), message_thread_id=curr_thread_id)
             fail_count += 1
             db.save_batch_progress(user_id, str(dest_chat), batch_hash, batch_name, count, len(items))
             count += 1
@@ -4306,10 +4556,11 @@ async def run_batch_items(
     if count > len(items):
         db.clear_batch_progress(user_id, str(dest_chat), batch_hash)
 
-    dest_display = f"Channel <b>{dest_name}</b> (<code>{dest_chat}</code>)" if dest_chat != m.chat.id else "This Chat"
+    dest_display = f"Channel/Group <b>{dest_name}</b> (<code>{dest_chat}</code>)" if dest_chat != m.chat.id else "This Chat"
+    topic_summary = f"\n🗂️ <b>Forum Topics Mode :</b> <code>{'Enabled (' + str(len(session_topic_cache)) + ' topics)' if use_forum_topics else 'Off'}</code>" if is_forum_target else ""
     await m.reply_text(
         f"✅ <b>Batch Processing Completed!</b>\n\n"
-        f"📍 <b>Uploaded To:</b> {dest_display}\n"
+        f"📍 <b>Uploaded To:</b> {dest_display}{topic_summary}\n"
         f"📊 <b>Total Processed:</b> <code>{len(items)}</code>\n"
         f"✨ <b>Successful:</b> <code>{success_count}</code>\n"
         f"❌ <b>Failed/Skipped:</b> <code>{fail_count}</code>",

@@ -287,6 +287,26 @@ def collect_apna2_items(
     return out
 
 
+def collect_apna2_topics(
+    batch: Dict[str, Any],
+    part_index: int = -1,
+    include_subject_pdfs: bool = False,
+) -> List[str]:
+    """Returns per-item part/PDF topic labels matching collect_apna2_items()."""
+    out: List[str] = []
+    parts = batch.get("parts", [])
+    if part_index >= 0:
+        target = next((p for p in parts if p["index"] == part_index), None)
+        if target:
+            out.extend([target["name"]] * len(target.get("items", [])))
+    else:
+        for p in parts:
+            out.extend([p["name"]] * len(p.get("items", [])))
+    if include_subject_pdfs:
+        out.extend(["CS Subject Notes PDF"] * len(SUBJECT_NOTE_PDFS))
+    return out
+
+
 def build_apna2_txt_export(batch: Dict[str, Any], part_index: int = -1) -> Tuple[str, Dict[str, int]]:
     """Builds a hierarchical Batch .txt file compatible with core.parse_batch_txt_tree."""
     parts = batch.get("parts", [])

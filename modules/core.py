@@ -5,6 +5,7 @@ import shutil
 import time
 import datetime
 import hashlib
+import inspect
 import aiohttp
 import aiofiles
 import asyncio
@@ -37,6 +38,16 @@ from pyrogram.types import Message
 from pyrogram.enums import ParseMode
 
 logger = logging.getLogger("core")
+
+_PYRO_HAS_THREAD_ID = "message_thread_id" in inspect.signature(Client.send_video).parameters
+
+
+def thread_reply_kwargs(thread_id: int | None) -> dict:
+    """Returns Pyrogram kwargs to post inside a Forum Topic across Pyrogram 2.0.106 and 2.2+."""
+    if not thread_id:
+        return {}
+    tid = int(thread_id)
+    return {"message_thread_id": tid} if _PYRO_HAS_THREAD_ID else {"reply_to_message_id": tid}
 
 
 def duration(filename: str) -> float:
@@ -215,11 +226,13 @@ def parse_batch_txt_tree(lines: list[str], default_name: str = "Batch_TXT") -> d
             "name": course_name,
             "display_name": course_name,
             "direct_items": [],
+            "direct_origins": [],
             "children": [],
             "videos": 0,
             "pdfs": 0,
             "total": 0,
             "all_items": [],
+            "item_origins": [],
         }
     }
     stack = [(-1, 0)]  # (indent_cols, node_id)
@@ -259,11 +272,13 @@ def parse_batch_txt_tree(lines: list[str], default_name: str = "Batch_TXT") -> d
                 "name": folder_name,
                 "display_name": disp_name,
                 "direct_items": [],
+                "direct_origins": [],
                 "children": [],
                 "videos": 0,
                 "pdfs": 0,
                 "total": 0,
                 "all_items": [],
+                "item_origins": [],
             }
             nodes[parent_id]["children"].append(nid)
             stack.append((indent, nid))
@@ -278,16 +293,19 @@ def parse_batch_txt_tree(lines: list[str], default_name: str = "Batch_TXT") -> d
             curr_id = stack[-1][1]
             doc_flag = is_doc_item(title, url)
             nodes[curr_id]["direct_items"].append((title, url, doc_flag))
+            nodes[curr_id]["direct_origins"].append(curr_id)
 
-    def finalize_node(nid: int) -> list:
+    def finalize_node(nid: int) -> tuple[list, list]:
         node = nodes[nid]
         ordered = list(node["direct_items"])
+        ordered_origins = list(node["direct_origins"])
         valid_children = []
         for cid in node["children"]:
-            c_items = finalize_node(cid)
+            c_items, c_origins = finalize_node(cid)
             if c_items:
                 valid_children.append(cid)
                 ordered.extend(c_items)
+                ordered_origins.extend(c_origins)
 
         # Expose loose direct items alongside subfolders so they stay selectable individually
         if node["direct_items"] and valid_children:
@@ -295,6 +313,8 @@ def parse_batch_txt_tree(lines: list[str], default_name: str = "Batch_TXT") -> d
             gid = next_id
             next_id += 1
             g_items = list(node["direct_items"])
+            g_origins = [gid] * len(g_items)
+            ordered_origins[: len(g_items)] = g_origins
             g_pdfs = sum(1 for _, _, d in g_items if d)
             nodes[gid] = {
                 "id": gid,
@@ -302,21 +322,24 @@ def parse_batch_txt_tree(lines: list[str], default_name: str = "Batch_TXT") -> d
                 "name": "General / Direct Files",
                 "display_name": "General / Direct",
                 "direct_items": g_items,
+                "direct_origins": g_origins,
                 "children": [],
                 "videos": len(g_items) - g_pdfs,
                 "pdfs": g_pdfs,
                 "total": len(g_items),
                 "all_items": g_items,
+                "item_origins": g_origins,
             }
             valid_children.insert(0, gid)
 
         node["children"] = valid_children
         node["all_items"] = ordered
+        node["item_origins"] = ordered_origins
         p_cnt = sum(1 for _, _, d in ordered if d)
         node["pdfs"] = p_cnt
         node["videos"] = len(ordered) - p_cnt
         node["total"] = len(ordered)
-        return ordered
+        return ordered, ordered_origins
 
     finalize_node(0)
     return {
@@ -324,6 +347,49 @@ def parse_batch_txt_tree(lines: list[str], default_name: str = "Batch_TXT") -> d
         "nodes": nodes,
         "has_folders": len(nodes[0]["children"]) > 0,
     }
+
+
+def _resolve_txt_item_topic(nodes: dict, origin_nid: int, selected_root_id: int) -> str:
+    """Computes a crisp Telegram Forum Topic title (<=120 chars) for a TXT item relative to selected node."""
+    cur_nid = origin_nid
+    segs = []
+    guard = 0
+    while cur_nid is not None and guard < 20:
+        guard += 1
+        nd = nodes.get(cur_nid)
+        if not nd:
+            break
+        if cur_nid == selected_root_id:
+            if not segs and nd.get("display_name"):
+                segs.append(nd["display_name"] if cur_nid != 0 else "General")
+            break
+        segs.append(nd.get("display_name") or nd.get("name") or "Topic")
+        cur_nid = nd.get("parent_id")
+    segs.reverse()
+    if not segs:
+        return "General"
+    label = " - ".join(segs[-2:])
+    clean = re.sub(r"\s+", " ", label).strip()[:120]
+    return clean or "General"
+
+
+def get_txt_tree_topics(tree: dict, node_id: int = 0, mode: str = "all") -> list[str]:
+    """Returns per-item Forum Topic names matching get_txt_tree_items(tree, node_id, mode)."""
+    nodes = tree.get("nodes", {})
+    node = nodes.get(node_id) or nodes.get(0)
+    if not node:
+        return []
+    raw_items = node.get("all_items", [])
+    origins = node.get("item_origins") or [node_id] * len(raw_items)
+    topics = []
+    for idx, (_, _, is_d) in enumerate(raw_items):
+        if mode == "videos" and is_d:
+            continue
+        if mode == "pdfs" and not is_d:
+            continue
+        orig_nid = origins[idx] if idx < len(origins) else node_id
+        topics.append(_resolve_txt_item_topic(nodes, orig_nid, node["id"]))
+    return topics
 
 
 def get_txt_tree_items(tree: dict, node_id: int = 0, mode: str = "all") -> tuple[list, dict, str]:
@@ -1468,11 +1534,17 @@ async def download_video(url, cmd, name):
     raise Exception(f"Video download failed for {name}: {err_tail}")
 
 
-async def send_doc(bot: Client, m: Message, cc, ka, cc1, prog, count, name, target_chat_id=None):
+async def send_doc(bot: Client, m: Message, cc, ka, cc1, prog, count, name, target_chat_id=None, message_thread_id=None):
     dest_chat = target_chat_id if target_chat_id else m.chat.id
     reply = await m.reply_text(f"Uploading » `{name}`")
     try:
-        await bot.send_document(chat_id=dest_chat, document=ka, caption=cc1, parse_mode=ParseMode.HTML)
+        await bot.send_document(
+            chat_id=dest_chat,
+            document=ka,
+            caption=cc1,
+            parse_mode=ParseMode.HTML,
+            **thread_reply_kwargs(message_thread_id),
+        )
     finally:
         try:
             await reply.delete(True)
@@ -1485,7 +1557,7 @@ async def send_doc(bot: Client, m: Message, cc, ka, cc1, prog, count, name, targ
                 pass
 
 
-async def send_vid(bot: Client, m: Message, cc, filename, thumb, name, prog, target_chat_id=None):
+async def send_vid(bot: Client, m: Message, cc, filename, thumb, name, prog, target_chat_id=None, message_thread_id=None):
     """Sends video to Telegram with duration, resolution, thumbnail, and live progress bar."""
     if not os.path.isfile(filename):
         raise Exception(f"Video file to upload does not exist: {filename}")
@@ -1518,6 +1590,7 @@ async def send_vid(bot: Client, m: Message, cc, filename, thumb, name, prog, tar
         thumbnail = None
 
     start_time = time.time()
+    t_kwargs = thread_reply_kwargs(message_thread_id)
 
     try:
         await bot.send_video(
@@ -1531,9 +1604,13 @@ async def send_vid(bot: Client, m: Message, cc, filename, thumb, name, prog, tar
             thumb=thumbnail,
             duration=dur,
             progress=progress_bar,
-            progress_args=(reply, start_time)
+            progress_args=(reply, start_time),
+            **t_kwargs,
         )
     except Exception as err:
+        err_up = str(err).upper()
+        if message_thread_id and any(k in err_up for k in ("TOPIC_DELETED", "TOPIC_CLOSED", "TOPIC_ID_INVALID", "THREAD")):
+            raise
         logger.warning(f"send_video to {dest_chat} failed ({err}), falling back to send_document...")
         # Fallback to document upload if video streaming/format is rejected
         await bot.send_document(
@@ -1543,7 +1620,8 @@ async def send_vid(bot: Client, m: Message, cc, filename, thumb, name, prog, tar
             parse_mode=ParseMode.HTML,
             thumb=thumbnail,
             progress=progress_bar,
-            progress_args=(reply, start_time)
+            progress_args=(reply, start_time),
+            **t_kwargs,
         )
 
     # Cleanup temp files

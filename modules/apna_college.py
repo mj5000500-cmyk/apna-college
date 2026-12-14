@@ -498,6 +498,23 @@ def collect_course_items(
     return out
 
 
+def collect_course_topics(
+    course: Dict[str, Any],
+    section_index: int = -1,
+    mode: str = "all",
+) -> List[str]:
+    """Returns per-item section topic titles matching collect_course_items()."""
+    sections = course.get("sections", [])
+    sec_list = [s for s in sections if s["index"] == section_index] if section_index >= 0 else sections
+    out: List[str] = []
+    for sec in sec_list:
+        sec_title = re.sub(r"\s+", " ", str(sec.get("title") or "Topic")).strip()[:120]
+        for item in sec.get("items", []):
+            if _item_matches_mode(item, mode):
+                out.append(sec_title)
+    return out
+
+
 def collect_bundle_items(bundle_slug: str, mode: str = "all") -> Dict[str, Any]:
     """Concurrently fetches every course in a Bundle and aggregates downloadable items."""
     b_res = fetch_bundle_courses(bundle_slug, use_cache=True)

@@ -1,4 +1,5 @@
 import os
+import re
 import sqlite3
 import logging
 from datetime import datetime, timedelta
@@ -55,6 +56,21 @@ def init_db():
                 total_items INTEGER DEFAULT 0,
                 updated_at TEXT,
                 UNIQUE(user_id, channel_id, batch_hash)
+            )
+        """)
+        conn.commit()
+
+        # Forum group topic thread_id cache (avoids duplicate topics on resume)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS forum_topics (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER,
+                channel_id TEXT,
+                topic_key TEXT,
+                topic_title TEXT,
+                thread_id INTEGER,
+                updated_at TEXT,
+                UNIQUE(user_id, channel_id, topic_key)
             )
         """)
         conn.commit()
@@ -456,3 +472,76 @@ def check_access(user_id: int, count: int = 1) -> tuple[bool, int, str]:
         )
 
     return True, remaining, f"Free user: {used}/{FREE_LIMIT} used ({remaining} remaining)"
+
+
+def normalize_topic_key(topic_title: str) -> str:
+    """Normalizes a Forum Topic title into a canonical 128-char lookup key."""
+    return re.sub(r"\s+", " ", str(topic_title or "").strip())[:128].lower()
+
+
+def get_forum_topic_id(user_id: int, channel_id: str, topic_title: str) -> int | None:
+    """Fetches saved message_thread_id for a Telegram Forum Topic if present."""
+    t_key = normalize_topic_key(topic_title)
+    if not t_key:
+        return None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT thread_id FROM forum_topics WHERE user_id = ? AND channel_id = ? AND topic_key = ?",
+            (int(user_id), str(channel_id), t_key),
+        )
+        row = cursor.fetchone()
+        conn.close()
+        return int(row[0]) if row and row[0] else None
+    except Exception as e:
+        logger.error(f"Error getting forum_topic_id: {e}")
+        return None
+
+
+def save_forum_topic_id(user_id: int, channel_id: str, topic_title: str, thread_id: int) -> bool:
+    """Persists a created Telegram Forum Topic thread_id so resumes upload into the same topic."""
+    t_key = normalize_topic_key(topic_title)
+    if not t_key or not thread_id:
+        return False
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        cursor.execute(
+            """
+            INSERT INTO forum_topics (user_id, channel_id, topic_key, topic_title, thread_id, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, channel_id, topic_key) DO UPDATE SET
+                topic_title = excluded.topic_title,
+                thread_id = excluded.thread_id,
+                updated_at = excluded.updated_at
+            """,
+            (int(user_id), str(channel_id), t_key, str(topic_title)[:128], int(thread_id), now_str),
+        )
+        conn.commit()
+        conn.close()
+        return True
+    except Exception as e:
+        logger.error(f"Error saving forum_topic_id: {e}")
+        return False
+
+
+def delete_forum_topic_id(user_id: int, channel_id: str, topic_title: str) -> bool:
+    """Removes stale Forum Topic mapping (e.g. if topic was deleted manually in Telegram)."""
+    t_key = normalize_topic_key(topic_title)
+    if not t_key:
+        return False
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "DELETE FROM forum_topics WHERE user_id = ? AND channel_id = ? AND topic_key = ?",
+            (int(user_id), str(channel_id), t_key),
+        )
+        conn.commit()
+        conn.close()
+        return True
+    except Exception as e:
+        logger.error(f"Error deleting forum_topic_id: {e}")
+        return False
