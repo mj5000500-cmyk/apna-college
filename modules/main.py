@@ -52,6 +52,7 @@ import pw_manager
 import pww_sarkari
 import apna_college
 import apna2
+import yes_officer
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -76,6 +77,7 @@ USER_BOT_COMMANDS = [
     BotCommand("pww", "Browse & Download from pww.sarkarkiiresult.online"),
     BotCommand("apnacollege", "Browse & Download Apna College courses"),
     BotCommand("apna2", "Apna 2 — Browse & Download 44 Apna College batches"),
+    BotCommand("yesofficer", "Yes Officer — Browse & Download batches"),
     BotCommand("setchannel", "Set default upload channel/chat"),
     BotCommand("mychannel", "Check current upload channel"),
     BotCommand("clearchannel", "Reset upload channel to DM"),
@@ -95,6 +97,7 @@ ADMIN_BOT_COMMANDS = [
     BotCommand("pww", "Browse & Download from pww.sarkarkiiresult.online"),
     BotCommand("apnacollege", "Browse & Download Apna College courses"),
     BotCommand("apna2", "Apna 2 — Browse & Download 44 Apna College batches"),
+    BotCommand("yesofficer", "Yes Officer — Browse & Download batches"),
     BotCommand("setchannel", "Set default upload channel/chat"),
     BotCommand("mychannel", "Check current upload channel"),
     BotCommand("clearchannel", "Reset upload channel to DM"),
@@ -477,6 +480,7 @@ async def _handle_pw_json_callback(bot: Client, query: CallbackQuery):
 
     if action == "noop":
         await query.answer()
+
         return
 
     if sess.get("started"):
@@ -518,6 +522,7 @@ async def _handle_pw_json_callback(bot: Client, query: CallbackQuery):
         if action == "page" and len(parts) > 3 and parts[3].lstrip("-").isdigit():
             sess["s_page"] = int(parts[3])
         await query.answer()
+
         txt, markup = _build_pw_json_dashboard(tok, sess, subject_idx=None, page=sess.get("s_page", 0))
         try:
             await query.message.edit_text(txt, parse_mode=ParseMode.HTML, reply_markup=markup)
@@ -530,6 +535,7 @@ async def _handle_pw_json_callback(bot: Client, query: CallbackQuery):
         t_page = int(parts[4]) if len(parts) > 4 and parts[4].lstrip("-").isdigit() else 0
         sess["t_page"] = t_page
         await query.answer()
+
         txt, markup = _build_pw_json_dashboard(tok, sess, subject_idx=subj_idx, topic_idx=None, page=t_page)
         try:
             await query.message.edit_text(txt, parse_mode=ParseMode.HTML, reply_markup=markup)
@@ -541,6 +547,7 @@ async def _handle_pw_json_callback(bot: Client, query: CallbackQuery):
         subj_idx = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else -1
         topic_idx = int(parts[4]) if len(parts) > 4 and parts[4].lstrip("-").isdigit() else -1
         await query.answer()
+
         txt, markup = _build_pw_json_dashboard(tok, sess, subject_idx=subj_idx, topic_idx=topic_idx)
         try:
             await query.message.edit_text(txt, parse_mode=ParseMode.HTML, reply_markup=markup)
@@ -607,6 +614,7 @@ async def _handle_pw_json_callback(bot: Client, query: CallbackQuery):
         return
 
     await query.answer()
+
 
 
 TXT_BATCH_SESSIONS = {}
@@ -733,6 +741,7 @@ async def _handle_txt_callback(bot: Client, query: CallbackQuery):
 
     if action == "noop":
         await query.answer()
+
         return
 
     if sess.get("started"):
@@ -756,6 +765,7 @@ async def _handle_txt_callback(bot: Client, query: CallbackQuery):
         nid = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else 0
         page = int(parts[4]) if len(parts) > 4 and parts[4].lstrip("-").isdigit() else 0
         await query.answer()
+
         txt, markup = _build_txt_dashboard(tok, sess, node_id=nid, page=page)
         try:
             await query.message.edit_text(txt, parse_mode=ParseMode.HTML, reply_markup=markup)
@@ -805,6 +815,7 @@ async def _handle_txt_callback(bot: Client, query: CallbackQuery):
         return
 
     await query.answer()
+
 
 
 PWW_SESSIONS = {}
@@ -1353,6 +1364,7 @@ async def _handle_pww_callback(bot: Client, query: CallbackQuery):
 
     if action == "noop":
         await query.answer()
+
         return
 
     if sess.get("started"):
@@ -1385,27 +1397,32 @@ async def _handle_pww_callback(bot: Client, query: CallbackQuery):
     if action == "home":
         sess["view"] = "home"
         await query.answer()
+
         await _edit_pww_view(query.message, tok, sess)
         return
 
     if action == "auth":
         sess["view"] = "auth_menu"
         await query.answer()
+
         await _edit_pww_view(query.message, tok, sess)
         return
 
     if action == "auth_tok":
         await query.answer()
+
         asyncio.create_task(_run_pww_token_prompt(bot, query, tok, sess))
         return
 
     if action == "auth_otp":
         await query.answer()
+
         asyncio.create_task(_run_pww_otp_prompt(bot, query, tok, sess))
         return
 
     if action == "search":
         await query.answer()
+
         asyncio.create_task(_run_pww_search_prompt(bot, query, tok, sess))
         return
 
@@ -1474,6 +1491,7 @@ async def _handle_pww_callback(bot: Client, query: CallbackQuery):
     if action == "subjects":
         sess["view"] = "subjects"
         await query.answer()
+
         await _edit_pww_view(query.message, tok, sess)
         return
 
@@ -1481,6 +1499,7 @@ async def _handle_pww_callback(bot: Client, query: CallbackQuery):
         sess["s_page"] = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else 0
         sess["view"] = "subjects"
         await query.answer()
+
         await _edit_pww_view(query.message, tok, sess)
         return
 
@@ -1510,6 +1529,7 @@ async def _handle_pww_callback(bot: Client, query: CallbackQuery):
         sess["cur_topic"] = None
         sess["view"] = "topics"
         await query.answer()
+
         await _edit_pww_view(query.message, tok, sess)
         return
 
@@ -1517,6 +1537,7 @@ async def _handle_pww_callback(bot: Client, query: CallbackQuery):
         sess["t_page"] = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else 0
         sess["view"] = "topics"
         await query.answer()
+
         await _edit_pww_view(query.message, tok, sess)
         return
 
@@ -1529,6 +1550,7 @@ async def _handle_pww_callback(bot: Client, query: CallbackQuery):
         sess["cur_topic"] = topics[t_idx]
         sess["view"] = "topic_detail"
         await query.answer()
+
         await _edit_pww_view(query.message, tok, sess)
         return
 
@@ -1539,6 +1561,7 @@ async def _handle_pww_callback(bot: Client, query: CallbackQuery):
         return
 
     await query.answer()
+
 
 
 APC_SESSIONS = {}
@@ -1765,12 +1788,28 @@ def _build_apc_dashboard(tok: str, sess: dict):
         ])
         return text, InlineKeyboardMarkup(rows)
 
+    if view == "pdfs":
+        text = (
+            "📄 <b>Apna College CS Subject PDFs (Live)</b>\n\n"
+            "ℹ️ <i>Note: <code>pwnexus / coursaa-seven</code> par courses mein sirf Videos hain (0 PDFs). "
+            "Niche diye gaye 5 verified CS Subject PDFs directly download kar sakte hain:</i>"
+        )
+        rows = [[InlineKeyboardButton("📚 Download All 5 PDFs", callback_data=f"apc:{tok}:dl_pdfs")]]
+        for idx, (ptitle, _) in enumerate(apna_college.SUBJECT_NOTE_PDFS):
+            rows.append([InlineKeyboardButton(f"📄 {_short_btn_label(ptitle, 34)}", callback_data=f"apc:{tok}:pdf:{idx}")])
+        rows.append([
+            InlineKeyboardButton("🏠 Home", callback_data=f"apc:{tok}:home"),
+            InlineKeyboardButton("❌ Cancel", callback_data=f"apc:{tok}:cancel"),
+        ])
+        return text, InlineKeyboardMarkup(rows)
+
     # Default: home categories view
     cats = sess.get("categories", [])
     text = (
         "🎓 <b>Apna College Explorer</b> (<code>pwnexus.eu.cc/apna-college</code>)\n\n"
         f"📂 <b>Categories Available :</b> <code>{len(cats)}</code>\n"
-        "<i>Alpha, Delta, Alpha Plus, Sigma, Prime, Aptitude &amp; Library batches bina kisi verification/key ke directly download kar sakte hain.</i>\n\n"
+        f"📄 <b>CS Subject PDFs :</b> <code>{len(apna_college.SUBJECT_NOTE_PDFS)}</code>\n"
+        "<i>Courses mein video lectures hain; subject notes ke liye niche CS PDFs (5) button use karein.</i>\n\n"
         "👇 <b>Category chunein ya Search karein:</b>"
     )
     rows = []
@@ -1785,8 +1824,9 @@ def _build_apc_dashboard(tok: str, sess: dict):
         rows.append(row)
     rows.append([
         InlineKeyboardButton("🔍 Search Batch/Course", callback_data=f"apc:{tok}:search"),
-        InlineKeyboardButton("❌ Cancel", callback_data=f"apc:{tok}:cancel"),
+        InlineKeyboardButton("📄 CS PDFs (5)", callback_data=f"apc:{tok}:pdfs"),
     ])
+    rows.append([InlineKeyboardButton("❌ Cancel", callback_data=f"apc:{tok}:cancel")])
     return text, InlineKeyboardMarkup(rows)
 
 
@@ -1966,7 +2006,19 @@ async def _run_apc_action(
 
         # Direct Download action via shared run_batch_items (channel select + resume + beautiful captions + error alerts)
         apc_topics = None
-        if scope == "bundle":
+        if action == "dl_pdfs":
+            items = list(apna_college.SUBJECT_NOTE_PDFS)
+            apc_topics = ["CS Subject Notes PDF"] * len(items)
+            default_bname = "Apna College CS Subject Notes"
+        elif action == "pdf":
+            idx = int(scope) if str(scope).isdigit() else -1
+            if idx < 0 or idx >= len(apna_college.SUBJECT_NOTE_PDFS):
+                await _edit_apc_view(editable, tok, sess)
+                return
+            items = [apna_college.SUBJECT_NOTE_PDFS[idx]]
+            apc_topics = ["CS Subject Notes PDF"]
+            default_bname = "Apna College CS Subject Notes"
+        elif scope == "bundle":
             await editable.edit_text(
                 "⏳ <b>Collecting all courses inside Bundle...</b>",
                 parse_mode=ParseMode.HTML,
@@ -2072,6 +2124,7 @@ async def _handle_apc_callback(bot: Client, query: CallbackQuery):
         return
     if action == "noop":
         await query.answer()
+
         return
     if sess.get("started"):
         await query.answer("⏳ Download already running for this session!", show_alert=True)
@@ -2092,12 +2145,21 @@ async def _handle_apc_callback(bot: Client, query: CallbackQuery):
 
     if action == "home":
         await query.answer()
+
         sess["view"] = "home"
+        await _edit_apc_view(query.message, tok, sess)
+        return
+
+    if action == "pdfs":
+        await query.answer()
+
+        sess["view"] = "pdfs"
         await _edit_apc_view(query.message, tok, sess)
         return
 
     if action == "search":
         await query.answer()
+
         asyncio.create_task(_run_apc_search_prompt(bot, query, tok, sess))
         return
 
@@ -2109,6 +2171,7 @@ async def _handle_apc_callback(bot: Client, query: CallbackQuery):
             return
         cat = cats[idx]
         await query.answer()
+
         sess["busy"] = True
         try:
             await query.message.edit_text(
@@ -2138,6 +2201,7 @@ async def _handle_apc_callback(bot: Client, query: CallbackQuery):
     if action in ("cp", "sp", "bp", "tp"):
         page = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else 0
         await query.answer()
+
         key = "c_page" if action in ("cp", "sp") else ("b_page" if action == "bp" else "t_page")
         sess[key] = max(0, page)
         await _edit_apc_view(query.message, tok, sess)
@@ -2145,6 +2209,7 @@ async def _handle_apc_callback(bot: Client, query: CallbackQuery):
 
     if action in ("cat_cur", "search_cur", "bundle_cur", "course_cur"):
         await query.answer()
+
         sess["view"] = {
             "cat_cur": "category",
             "search_cur": "search",
@@ -2163,6 +2228,7 @@ async def _handle_apc_callback(bot: Client, query: CallbackQuery):
             await query.answer("❌ Item not found.", show_alert=True)
             return
         await query.answer()
+
         asyncio.create_task(_open_apc_item(query.message, tok, sess, pool[idx], origin))
         return
 
@@ -2175,10 +2241,11 @@ async def _handle_apc_callback(bot: Client, query: CallbackQuery):
         sess["cur_section_idx"] = sections[idx]["index"]
         sess["view"] = "topic"
         await query.answer()
+
         await _edit_apc_view(query.message, tok, sess)
         return
 
-    if action in ("dl", "txt"):
+    if action in ("dl", "txt", "dl_pdfs", "pdf"):
         scope = parts[3] if len(parts) > 3 else "course"
         mode = parts[4] if len(parts) > 4 else "all"
         await query.answer("🚀 Processing...")
@@ -2186,6 +2253,7 @@ async def _handle_apc_callback(bot: Client, query: CallbackQuery):
         return
 
     await query.answer()
+
 
 
 AP2_SESSIONS = {}
@@ -2562,8 +2630,16 @@ async def _open_apna2_portal(bot: Client, m: Message, url: str = ""):
     loop = asyncio.get_event_loop()
     res = await loop.run_in_executor(None, apna2.fetch_apna2_batches)
     if not res.get("success"):
+        err_msg = html.escape(str(res.get("error", "Unknown error")))
         await status_msg.edit_text(
-            f"❌ **Apna 2 load failed:** `{res.get('error', 'Unknown error')}`"
+            f"❌ <b>Apna 2 Batch Catalog Blocked / Unavailable:</b>\n"
+            f"<code>{err_msg}</code>\n\n"
+            f"💡 <i>Colab par Cloudflare mirror block hone par aap niche se 5 CS Subject PDFs download kar sakte hain, ya video batches ke liye <code>/apnacollege</code> use karein.</i>",
+            parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("📄 CS Subject PDFs (5)", callback_data=f"ap2:{tok}:pdfs")],
+                [InlineKeyboardButton("❌ Cancel", callback_data=f"ap2:{tok}:cancel")],
+            ]),
         )
         return
 
@@ -2574,6 +2650,24 @@ async def _open_apna2_portal(bot: Client, m: Message, url: str = ""):
         return
 
     sess["view"] = "home"
+    await _edit_ap2_view(status_msg, tok, sess)
+
+
+async def _open_apna2_json_batch(bot: Client, m: Message, parsed_json: dict):
+    """Opens the Apna 2 Batch Dashboard directly from a local-extracted .json file (works on Colab too)."""
+    batch = apna2.parse_apna2_batch_json(parsed_json)
+    if not batch:
+        await m.reply_text("❌ **Invalid Apna 2 Batch JSON file.**")
+        return
+    tok = _create_ap2_session(m.from_user.id, m)
+    sess = AP2_SESSIONS[tok]
+    sess["all_batches"] = []
+    sess["batch_origin"] = "home"
+    sess["cur_batch"] = batch
+    sess["p_page"] = 0
+    sess["cur_part_idx"] = 0
+    sess["view"] = "batch"
+    status_msg = await m.reply_text("🎓 **Loading Apna 2 JSON Batch...**")
     await _edit_ap2_view(status_msg, tok, sess)
 
 
@@ -2593,6 +2687,7 @@ async def _handle_ap2_callback(bot: Client, query: CallbackQuery):
         return
     if action == "noop":
         await query.answer()
+
         return
     if sess.get("started"):
         await query.answer("⏳ Download already running for this session!", show_alert=True)
@@ -2611,18 +2706,21 @@ async def _handle_ap2_callback(bot: Client, query: CallbackQuery):
 
     if action == "home":
         await query.answer()
+
         sess["view"] = "home"
         await _edit_ap2_view(query.message, tok, sess)
         return
 
     if action == "pdfs":
         await query.answer()
+
         sess["view"] = "pdfs"
         await _edit_ap2_view(query.message, tok, sess)
         return
 
     if action == "search":
         await query.answer()
+
         asyncio.create_task(_run_ap2_search_prompt(bot, query, tok, sess))
         return
 
@@ -2633,6 +2731,7 @@ async def _handle_ap2_callback(bot: Client, query: CallbackQuery):
             await query.answer("❌ Is series mein koi batch nahi mila.", show_alert=True)
             return
         await query.answer()
+
         sess["series_key"] = skey
         sess["search_query"] = ""
         sess["list_batches"] = filtered
@@ -2644,12 +2743,14 @@ async def _handle_ap2_callback(bot: Client, query: CallbackQuery):
     if action in ("bp", "pp"):
         page = int(parts[3]) if len(parts) > 3 and parts[3].lstrip("-").isdigit() else 0
         await query.answer()
+
         sess["b_page" if action == "bp" else "p_page"] = max(0, page)
         await _edit_ap2_view(query.message, tok, sess)
         return
 
     if action in ("batches_cur", "b_cur"):
         await query.answer()
+
         sess["view"] = "batches" if action == "batches_cur" else "batch"
         await _edit_ap2_view(query.message, tok, sess)
         return
@@ -2661,6 +2762,7 @@ async def _handle_ap2_callback(bot: Client, query: CallbackQuery):
             await query.answer("❌ Batch not found.", show_alert=True)
             return
         await query.answer()
+
         asyncio.create_task(_open_ap2_batch(query.message, tok, sess, lst[idx]["id"], "batches"))
         return
 
@@ -2673,6 +2775,7 @@ async def _handle_ap2_callback(bot: Client, query: CallbackQuery):
         sess["cur_part_idx"] = parts_list[idx]["index"]
         sess["view"] = "part"
         await query.answer()
+
         await _edit_ap2_view(query.message, tok, sess)
         return
 
@@ -2685,6 +2788,363 @@ async def _handle_ap2_callback(bot: Client, query: CallbackQuery):
 
     await query.answer()
 
+
+
+# =========================================================================
+# YES OFFICER PORTAL (/yesofficer & yes9ffc3r.netlify.app)
+# =========================================================================
+
+YO_SESSIONS: Dict[str, Dict[str, Any]] = {}
+_YO_PAGE_SIZE = 10
+
+
+def _create_yo_session(user_id: int, orig_msg: Message) -> str:
+    if len(YO_SESSIONS) > 80:
+        for old_k in list(YO_SESSIONS.keys())[:20]:
+            YO_SESSIONS.pop(old_k, None)
+    tok = uuid.uuid4().hex[:10]
+    YO_SESSIONS[tok] = {
+        "user_id": user_id,
+        "orig_msg": orig_msg,
+        "view": "batches",
+        "all_batches": [],
+        "list_batches": [],
+        "b_page": 0,
+        "cur_batch": None,
+        "folder_stack": [],
+        "cur_folder_data": {},
+        "busy": False,
+        "started": False,
+    }
+    return tok
+
+
+def _build_yo_dashboard(tok: str, sess: dict):
+    view = sess.get("view", "batches")
+    rows = []
+
+    if view == "batches":
+        lst = sess.get("list_batches", [])
+        page = sess.get("b_page", 0)
+        total_pages = max(1, (len(lst) + _YO_PAGE_SIZE - 1) // _YO_PAGE_SIZE)
+        page = max(0, min(page, total_pages - 1))
+        sess["b_page"] = page
+        chunk = lst[page * _YO_PAGE_SIZE : (page + 1) * _YO_PAGE_SIZE]
+        q_label = f" (Search: <code>{html.escape(sess['search_q'])}</code>)" if sess.get("search_q") else ""
+        text = (
+            f"🛡️ <b>Yes Officer Portal</b>{q_label}\n\n"
+            f"📚 <b>Batches :</b> <code>{len(lst)}</code> | 📄 <b>Page :</b> <code>{page + 1}/{total_pages}</code>\n"
+            f"👇 <i>Batch select karein ya Search karein:</i>"
+        )
+        for offset, b in enumerate(chunk):
+            idx = page * _YO_PAGE_SIZE + offset
+            lbl = b["name"][:44] + ("…" if len(b["name"]) > 44 else "")
+            rows.append([InlineKeyboardButton(f"📘 {lbl}", callback_data=f"yo:{tok}:b:{idx}")])
+        nav = []
+        if page > 0:
+            nav.append(InlineKeyboardButton("⬅️ Prev", callback_data=f"yo:{tok}:bpage:{page - 1}"))
+        if page + 1 < total_pages:
+            nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"yo:{tok}:bpage:{page + 1}"))
+        if nav:
+            rows.append(nav)
+        ctrl = [InlineKeyboardButton("🔍 Search", callback_data=f"yo:{tok}:search")]
+        if sess.get("search_q"):
+            ctrl.append(InlineKeyboardButton("🔄 All Batches", callback_data=f"yo:{tok}:reset"))
+        ctrl.append(InlineKeyboardButton("❌ Cancel", callback_data=f"yo:{tok}:cancel"))
+        rows.append(ctrl)
+        return text, InlineKeyboardMarkup(rows)
+
+    # view == "folder"
+    batch = sess.get("cur_batch") or {}
+    stack = sess.get("folder_stack") or [{"id": "-1", "title": "Root"}]
+    cur_folder = stack[-1]
+    fdata = sess.get("cur_folder_data") or {}
+    subfolders = fdata.get("folders", [])
+    videos = fdata.get("videos", [])
+    pdfs = fdata.get("pdfs", [])
+    breadcrumb = " / ".join(s["title"][:20] for s in stack[-3:])
+
+    text = (
+        f"📘 <b>{html.escape(str(batch.get('name') or 'Yes Officer Batch'))}</b>\n"
+        f"📂 <b>Folder :</b> <code>{html.escape(breadcrumb)}</code>\n\n"
+        f"📁 <b>Subfolders :</b> <code>{len(subfolders)}</code> | "
+        f"🎬 <b>Videos :</b> <code>{len(videos)}</code> | "
+        f"📄 <b>PDFs :</b> <code>{len(pdfs)}</code>"
+    )
+    for idx, sf in enumerate(subfolders[:20]):
+        lbl = sf["title"][:44] + ("…" if len(sf["title"]) > 44 else "")
+        rows.append([InlineKeyboardButton(f"📁 {lbl}", callback_data=f"yo:{tok}:f:{idx}")])
+    if len(subfolders) > 20:
+        rows.append([InlineKeyboardButton(f"ℹ️ Showing first 20/{len(subfolders)} subfolders", callback_data=f"yo:{tok}:noop")])
+
+    rows.append([
+        InlineKeyboardButton("📦 Download All", callback_data=f"yo:{tok}:dl:all"),
+        InlineKeyboardButton("🎬 Videos Only", callback_data=f"yo:{tok}:dl:videos"),
+    ])
+    rows.append([
+        InlineKeyboardButton("📄 PDFs Only", callback_data=f"yo:{tok}:dl:pdfs"),
+        InlineKeyboardButton("📝 Export .txt", callback_data=f"yo:{tok}:txt:all"),
+    ])
+    nav = []
+    if len(stack) > 1:
+        nav.append(InlineKeyboardButton("⬅️ Up Folder", callback_data=f"yo:{tok}:up"))
+    else:
+        nav.append(InlineKeyboardButton("⬅️ All Batches", callback_data=f"yo:{tok}:batches"))
+    nav.append(InlineKeyboardButton("❌ Cancel", callback_data=f"yo:{tok}:cancel"))
+    rows.append(nav)
+    return text, InlineKeyboardMarkup(rows)
+
+
+async def _edit_yo_view(msg: Message, tok: str, sess: dict):
+    text, markup = _build_yo_dashboard(tok, sess)
+    try:
+        await msg.edit_text(text, parse_mode=ParseMode.HTML, reply_markup=markup)
+    except Exception:
+        pass
+
+
+async def _open_yo_folder(editable: Message, tok: str, sess: dict, folder_id: str, folder_title: str, push: bool = True):
+    loop = asyncio.get_event_loop()
+    sess["busy"] = True
+    try:
+        await editable.edit_text(f"⏳ <b>Loading {html.escape(folder_title)}...</b>", parse_mode=ParseMode.HTML, reply_markup=None)
+        cid = (sess.get("cur_batch") or {}).get("id", "")
+        res = await loop.run_in_executor(None, yes_officer.fetch_folder_contents, cid, folder_id)
+        if not res.get("success"):
+            await editable.edit_text(f"❌ <b>{html.escape(str(res.get('error', 'Folder load failed')))}</b>", parse_mode=ParseMode.HTML)
+            await asyncio.sleep(2)
+            await _edit_yo_view(editable, tok, sess)
+            return
+        if push:
+            sess["folder_stack"].append({"id": folder_id, "title": folder_title})
+        sess["cur_folder_data"] = res
+        sess["view"] = "folder"
+        await _edit_yo_view(editable, tok, sess)
+    finally:
+        sess["busy"] = False
+
+
+async def _run_yo_action(bot: Client, query: CallbackQuery, tok: str, sess: dict, action: str, mode: str = "all"):
+    user_id = sess["user_id"]
+    editable = query.message
+    sess["busy"] = True
+    try:
+        batch = sess.get("cur_batch") or {}
+        stack = sess.get("folder_stack") or [{"id": "-1", "title": "Root"}]
+        cur_f = stack[-1]
+        loop = asyncio.get_event_loop()
+        last_upd = [0.0]
+
+        def _prog(status_line: str):
+            now = time.monotonic()
+            if now - last_upd[0] < 2.5:
+                return
+            last_upd[0] = now
+            try:
+                asyncio.run_coroutine_threadsafe(
+                    editable.edit_text(f"⏳ <b>{html.escape(status_line)}</b>", parse_mode=ParseMode.HTML),
+                    loop,
+                )
+            except Exception:
+                pass
+
+        await editable.edit_text(f"⏳ <b>Resolving {html.escape(cur_f['title'])}...</b>", parse_mode=ParseMode.HTML, reply_markup=None)
+        items, yo_topics, stats = await loop.run_in_executor(
+            None,
+            lambda: yes_officer.collect_folder_items(
+                batch["id"],
+                folder_id=cur_f["id"],
+                folder_name=cur_f["title"],
+                mode=mode,
+                recursive=True,
+                progress_cb=_prog,
+            ),
+        )
+        if not items:
+            await editable.edit_text("❌ <b>No downloadable videos/PDFs found in this folder!</b>", parse_mode=ParseMode.HTML)
+            await asyncio.sleep(2)
+            await _edit_yo_view(editable, tok, sess)
+            return
+
+        if action == "txt":
+            txt_content = yes_officer.build_yesofficer_txt_export(batch.get("name", "YesOfficer"), cur_f["title"], items, yo_topics)
+            safe_base = re.sub(r'[\\/*?:"<>| ]+', '_', f"{batch.get('name', 'YesOfficer')}_{cur_f['title']}").strip("_")[:60] or "yesofficer"
+            out_txt = f"{safe_base}.txt"
+            with open(out_txt, "w", encoding="utf-8") as f:
+                f.write(txt_content)
+            try:
+                cap = (
+                    f"📄 <b>Yes Officer Batch Extracted!</b>\n\n"
+                    f"📘 <b>Batch :</b> <code>{html.escape(str(batch.get('name') or ''))}</code>\n"
+                    f"📂 <b>Folder :</b> <code>{html.escape(cur_f['title'])}</code>\n"
+                    f"🎬 <b>Videos :</b> <code>{stats['videos']}</code> | 📄 <b>PDFs :</b> <code>{stats['pdfs']}</code>"
+                )
+                await bot.send_document(editable.chat.id, document=out_txt, caption=cap, parse_mode=ParseMode.HTML)
+            finally:
+                try:
+                    os.remove(out_txt)
+                except Exception:
+                    pass
+            await _edit_yo_view(editable, tok, sess)
+            return
+
+        sess["started"] = True
+        YO_SESSIONS.pop(tok, None)
+        default_bname = f"{batch.get('name', 'Yes Officer')} - {cur_f['title']}" if cur_f["id"] != "-1" else batch.get("name", "Yes Officer")
+        await run_batch_items(
+            bot,
+            sess["orig_msg"],
+            items,
+            editable=editable,
+            default_batch_name=default_bname,
+            default_token="__SKIP_TOKEN__",
+            topic_labels=yo_topics,
+        )
+    except Exception as exc:
+        logger.exception(f"Yes Officer action error: {exc}")
+        try:
+            await sess["orig_msg"].reply_text(f"❌ **Yes Officer error:**\n`{exc}`")
+        except Exception:
+            pass
+    finally:
+        sess["busy"] = False
+
+
+async def _open_yesofficer_portal(bot: Client, m: Message):
+    tok = _create_yo_session(m.from_user.id, m)
+    sess = YO_SESSIONS[tok]
+    status_msg = await m.reply_text("🛡️ **Loading Yes Officer (`yes9ffc3r.netlify.app`)...**")
+    loop = asyncio.get_event_loop()
+    res = await loop.run_in_executor(None, yes_officer.fetch_yesofficer_batches)
+    if not res.get("success"):
+        await status_msg.edit_text(f"❌ **Yes Officer load failed:** `{res.get('error', 'Unknown error')}`")
+        return
+    sess["all_batches"] = res.get("batches", [])
+    sess["list_batches"] = list(sess["all_batches"])
+    sess["view"] = "batches"
+    await _edit_yo_view(status_msg, tok, sess)
+
+
+async def _handle_yo_callback(bot: Client, query: CallbackQuery):
+    parts = (query.data or "").split(":")
+    if len(parts) < 3:
+        await query.answer("❌ Invalid action.", show_alert=True)
+        return
+    tok, action = parts[1], parts[2]
+    sess = YO_SESSIONS.get(tok)
+    if not sess:
+        await query.answer("⚠️ Session expired! Run /yesofficer again.", show_alert=True)
+        return
+    if query.from_user.id != sess["user_id"]:
+        await query.answer("⛔ Yeh menu aapke liye nahi hai.", show_alert=True)
+        return
+    if action == "noop":
+        await query.answer()
+        return
+    if sess.get("started"):
+        await query.answer("⏳ Download already running for this session!", show_alert=True)
+        return
+    if action == "cancel":
+        YO_SESSIONS.pop(tok, None)
+        await query.answer("❌ Closed")
+        try:
+            await query.message.edit_text("❌ <b>Yes Officer Menu closed.</b>", parse_mode=ParseMode.HTML, reply_markup=None)
+        except Exception:
+            pass
+        return
+    if sess.get("busy"):
+        await query.answer("⏳ Wait, loading in progress...", show_alert=True)
+        return
+
+    if action == "batches":
+        sess["view"] = "batches"
+        await query.answer()
+        await _edit_yo_view(query.message, tok, sess)
+        return
+
+    if action == "reset":
+        sess["search_q"] = ""
+        sess["list_batches"] = list(sess.get("all_batches", []))
+        sess["b_page"] = 0
+        await query.answer()
+        await _edit_yo_view(query.message, tok, sess)
+        return
+
+    if action == "bpage":
+        sess["b_page"] = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
+        await query.answer()
+        await _edit_yo_view(query.message, tok, sess)
+        return
+
+    if action == "search":
+        await query.answer()
+        sess["busy"] = True
+        try:
+            prompt = await query.message.reply_text("🔍 **Yes Officer Batch search ke liye keyword bhejein (e.g. `perfection` ya `ankush`):**")
+            try:
+                ans = await bot.listen(query.message.chat.id, timeout=60)
+                q_txt = (ans.text or "").strip()
+                try:
+                    await ans.delete(True)
+                except Exception:
+                    pass
+            except Exception:
+                q_txt = ""
+            try:
+                await prompt.delete(True)
+            except Exception:
+                pass
+            if q_txt:
+                sess["search_q"] = q_txt
+                sess["list_batches"] = yes_officer.search_yesofficer_batches(sess.get("all_batches", []), q_txt)
+                sess["b_page"] = 0
+            await _edit_yo_view(query.message, tok, sess)
+        finally:
+            sess["busy"] = False
+        return
+
+    if action == "b":
+        idx = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else -1
+        lst = sess.get("list_batches", [])
+        if idx < 0 or idx >= len(lst):
+            await query.answer("❌ Batch not found.", show_alert=True)
+            return
+        sess["cur_batch"] = lst[idx]
+        sess["folder_stack"] = []
+        await query.answer()
+        asyncio.create_task(_open_yo_folder(query.message, tok, sess, "-1", "Root", push=True))
+        return
+
+    if action == "f":
+        idx = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else -1
+        sfs = (sess.get("cur_folder_data") or {}).get("folders", [])
+        if idx < 0 or idx >= len(sfs):
+            await query.answer("❌ Folder not found.", show_alert=True)
+            return
+        await query.answer()
+        asyncio.create_task(_open_yo_folder(query.message, tok, sess, sfs[idx]["id"], sfs[idx]["title"], push=True))
+        return
+
+    if action == "up":
+        stack = sess.get("folder_stack") or []
+        if len(stack) > 1:
+            stack.pop()
+            top = stack[-1]
+            await query.answer()
+            asyncio.create_task(_open_yo_folder(query.message, tok, sess, top["id"], top["title"], push=False))
+            return
+        sess["view"] = "batches"
+        await query.answer()
+        await _edit_yo_view(query.message, tok, sess)
+        return
+
+    if action in ("dl", "txt"):
+        mode = parts[3] if len(parts) > 3 else "all"
+        await query.answer("🚀 Processing...")
+        asyncio.create_task(_run_yo_action(bot, query, tok, sess, action, mode))
+        return
+
+    await query.answer()
 
 @bot.on_callback_query()
 async def callback_handler(bot: Client, query: CallbackQuery):
@@ -2707,9 +3167,13 @@ async def callback_handler(bot: Client, query: CallbackQuery):
     if data and data.startswith("ap2:"):
         await _handle_ap2_callback(bot, query)
         return
+    if data and data.startswith("yo:"):
+        await _handle_yo_callback(bot, query)
+        return
 
     if data == "cp_help":
         await query.answer()
+
         await query.message.reply_text(
             "⚡ **Classplus Video Downloader (/cp)**\n\n"
             "• Use `/cp` command to launch the Classplus downloader.\n"
@@ -2719,6 +3183,7 @@ async def callback_handler(bot: Client, query: CallbackQuery):
         )
     elif data == "batch_help":
         await query.answer()
+
         await query.message.reply_text(
             "📑 **Batch .txt Downloader (/upload)**\n\n"
             "• Use `/upload` or directly send a `.txt` file into this chat.\n"
@@ -2730,6 +3195,7 @@ async def callback_handler(bot: Client, query: CallbackQuery):
         )
     elif data == "my_plan":
         await query.answer()
+
         u = db.get_user(user_id)
         is_pd = u.get("is_paid", False)
         used = int(u.get("downloads_used", 0))
@@ -2744,6 +3210,7 @@ async def callback_handler(bot: Client, query: CallbackQuery):
         await query.message.reply_text(f"👤 **Account Status**\n\n🆔 User ID: `{user_id}`\n{txt}")
     elif data == "full_help":
         await query.answer()
+
         if is_adm:
             await query.message.reply_text(Ashu.ADMIN_HELP_TEXT)
         else:
@@ -2753,6 +3220,7 @@ async def callback_handler(bot: Client, query: CallbackQuery):
             await query.answer("⛔ Admin only!", show_alert=True)
             return
         await query.answer()
+
         users = db.get_all_paid_users()
         if not users:
             await query.message.reply_text("📋 **No active paid users in database.**")
@@ -2767,6 +3235,7 @@ async def callback_handler(bot: Client, query: CallbackQuery):
             await query.answer("⛔ Admin only!", show_alert=True)
             return
         await query.answer()
+
         await query.message.reply_text(
             "👑 **Admin Control Commands:**\n\n"
             "• `/addpaid <user_id> [days]` - Grant paid membership (e.g. `/addpaid 123456789 30`)\n"
@@ -2779,6 +3248,7 @@ async def callback_handler(bot: Client, query: CallbackQuery):
         )
     else:
         await query.answer()
+
 
 
 @bot.on_message(filters.command(["myplan", "plan"]))
@@ -3692,6 +4162,10 @@ async def handle_direct_link(bot: Client, m: Message, raw_url: str):
         await _open_apna2_portal(bot, m, url=clean_url)
         return
 
+    if yes_officer.is_yesofficer_url(clean_url):
+        await _open_yesofficer_portal(bot, m)
+        return
+
     # Check if token is required (Classplus or PW)
     token = "no"
     extra_hint = ""
@@ -4596,6 +5070,16 @@ async def apna2_command_handler(bot: Client, m: Message):
     await _open_apna2_portal(bot, m)
 
 
+@bot.on_message(filters.command(["yesofficer", "yo"]))
+async def yesofficer_command_handler(bot: Client, m: Message):
+    """Interactive browser, extractor & downloader for Yes Officer (yes9ffc3r.netlify.app)."""
+    allowed, _, err = db.check_access(m.from_user.id)
+    if not allowed:
+        await m.reply_text(err)
+        return
+    await _open_yesofficer_portal(bot, m)
+
+
 @bot.on_message(filters.command(["pwjson", "setpwjson"]))
 async def pw_json_command_handler(bot: Client, m: Message):
     """View or upload PW batch JSON credentials for pw.sarkarkiiresult.online/play.php."""
@@ -4657,7 +5141,19 @@ async def upload_command_handler(bot: Client, m: Message):
     await input_file.delete(True)
     await editable.delete()
     if fname.endswith(".json"):
-        await handle_batch_json(bot, m, x)
+        try:
+            with open(x, "r", encoding="utf-8", errors="ignore") as f:
+                parsed_json = json.load(f)
+        except Exception:
+            parsed_json = None
+        if apna2.is_apna2_batch_json(parsed_json):
+            try:
+                os.remove(x)
+            except Exception:
+                pass
+            await _open_apna2_json_batch(bot, m, parsed_json)
+        else:
+            await handle_batch_json(bot, m, x)
     else:
         await handle_batch_txt(bot, m, x)
 
@@ -4676,6 +5172,14 @@ async def auto_document_handler(bot: Client, m: Message):
                 parsed_json = json.load(f)
         except Exception:
             parsed_json = None
+
+        if apna2.is_apna2_batch_json(parsed_json):
+            try:
+                os.remove(downloaded)
+            except Exception:
+                pass
+            await _open_apna2_json_batch(bot, m, parsed_json)
+            return
 
         if pw_manager.is_pw_batch_json(parsed_json):
             await handle_batch_json(bot, m, downloaded)

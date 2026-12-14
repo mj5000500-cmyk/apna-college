@@ -40,6 +40,29 @@ _HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
+SUBJECT_NOTE_PDFS: List[Tuple[str, str]] = [
+    (
+        "Operating Systems Notes PDF",
+        "https://raw.githubusercontent.com/arsharaj/tutorial-apna-college-subject-notes/main/operating_systems.pdf",
+    ),
+    (
+        "Databases & SQL (DBMS) Notes PDF",
+        "https://raw.githubusercontent.com/arsharaj/tutorial-apna-college-subject-notes/main/databases_and_sql.pdf",
+    ),
+    (
+        "Computer Networks Notes PDF",
+        "https://raw.githubusercontent.com/arsharaj/tutorial-apna-college-subject-notes/main/computer_networks.pdf",
+    ),
+    (
+        "Object Oriented Programming (OOPs) Notes PDF",
+        "https://raw.githubusercontent.com/arsharaj/tutorial-apna-college-subject-notes/main/object_oriented_programming.pdf",
+    ),
+    (
+        "Interview Puzzles & Solutions PDF",
+        "https://raw.githubusercontent.com/arsharaj/tutorial-apna-college-subject-notes/main/interview_puzzles_and_solutions.pdf",
+    ),
+]
+
 _FALLBACK_CATEGORIES: List[Dict[str, str]] = [
     {"slug": "alpha", "name": "Alpha", "subtitle": "DSA only", "path": "/category/alpha"},
     {"slug": "delta", "name": "Delta", "subtitle": "Web Development only", "path": "/category/delta"},

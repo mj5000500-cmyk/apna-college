@@ -29,6 +29,8 @@ _HEADERS = {
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
     ),
     "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": f"{APNA2_MIRROR_BASE}/",
 }
 
 # Verified 200 OK Apna College CS subject PDFs referenced in DeltaVerse frontend
@@ -160,6 +162,15 @@ def fetch_apna2_batches(use_cache: bool = True) -> Dict[str, Any]:
     try:
         resp = requests.get(url, headers=_HEADERS, timeout=20)
         if resp.status_code != 200:
+            if resp.status_code == 403:
+                return {
+                    "success": False,
+                    "error": (
+                        "Cloudflare blocked Colab/Cloud IP (HTTP 403) on ac.lrnt.ccwu.cc. "
+                        "Local PC par /apna2 kaam karega; Colab par CS Subject PDFs ya /apnacollege use karein."
+                    ),
+                    "batches": [],
+                }
             return {"success": False, "error": f"Mirror returned HTTP {resp.status_code}", "batches": []}
         data = resp.json()
         if not isinstance(data, list):
@@ -194,6 +205,93 @@ def _resolve_lecture_url(lec: Dict[str, Any]) -> str:
     return raw_link
 
 
+def _parse_apna2_batch_dict(data: Dict[str, Any], bid: str = "") -> Dict[str, Any]:
+    """Normalizes a raw Apna 2 batch JSON dict into lectures, notes, and 100-item parts."""
+    resolved_id = str(data.get("id") or bid or "apna2_batch").strip()
+    raw_lecs = sorted(
+        [l for l in (data.get("lectures") or []) if isinstance(l, dict)],
+        key=lambda x: int(x.get("orderIdx") or 0),
+    )
+
+    lectures: List[Dict[str, str]] = []
+    for lec in raw_lecs:
+        lurl = _resolve_lecture_url(lec)
+        if not lurl or not lurl.startswith(("http://", "https://")):
+            continue
+        ltitle = re.sub(r"\s+", " ", str(lec.get("title") or "Untitled")).strip()
+        lectures.append({
+            "id": str(lec.get("id") or ""),
+            "title": ltitle,
+            "url": lurl,
+            "fallback_url": str(lec.get("link") or "").strip(),
+        })
+
+    raw_notes = sorted(
+        [n for n in (data.get("notes") or []) if isinstance(n, dict)],
+        key=lambda x: int(x.get("orderIdx") or 0),
+    )
+    notes: List[Dict[str, str]] = []
+    for note in raw_notes:
+        nurl = str(note.get("url") or note.get("link") or "").strip()
+        if not nurl or not nurl.startswith(("http://", "https://")):
+            continue
+        ntitle = re.sub(r"\s+", " ", str(note.get("title") or "Untitled PDF")).strip()
+        notes.append({
+            "id": str(note.get("id") or ""),
+            "title": ntitle,
+            "url": nurl,
+        })
+
+    # Partition large batches (up to 730+ lectures) into clean selectable parts of 100 lectures
+    parts: List[Dict[str, Any]] = []
+    for idx in range(0, len(lectures), _CHUNK_SIZE):
+        chunk = lectures[idx : idx + _CHUNK_SIZE]
+        start_num = idx + 1
+        end_num = idx + len(chunk)
+        p_idx = len(parts)
+        parts.append({
+            "index": p_idx,
+            "name": f"Part {p_idx + 1} ({start_num}-{end_num})",
+            "start": start_num,
+            "end": end_num,
+            "total": len(chunk),
+            "items": chunk,
+        })
+
+    return {
+        "id": resolved_id,
+        "name": re.sub(r"\s+", " ", str(data.get("name") or data.get("title") or resolved_id)).strip(),
+        "total_videos": len(lectures),
+        "raw_note_count": len(notes),
+        "lectures": lectures,
+        "notes": notes,
+        "parts": parts,
+    }
+
+
+def is_apna2_batch_json(data: Any) -> bool:
+    """Returns True if parsed JSON looks like an Apna 2 batch export/mirror JSON."""
+    if not isinstance(data, dict):
+        return False
+    lecs = data.get("lectures")
+    if not isinstance(lecs, list) or not lecs:
+        return False
+    first = lecs[0] if isinstance(lecs[0], dict) else {}
+    return bool(
+        data.get("source") == "apna2"
+        or "sourceId" in first
+        or "orderIdx" in first
+        or isinstance(data.get("notes"), list)
+    )
+
+
+def parse_apna2_batch_json(data: Any) -> Optional[Dict[str, Any]]:
+    """Parses a local/uploaded Apna 2 batch JSON file into normalized batch dict."""
+    if not is_apna2_batch_json(data):
+        return None
+    return _parse_apna2_batch_dict(data)
+
+
 def fetch_apna2_batch_detail(batch_id: str, use_cache: bool = True) -> Dict[str, Any]:
     """Fetches all lectures & builds clean 100-lecture part ranges for a batch."""
     bid = (batch_id or "").strip()
@@ -218,48 +316,7 @@ def fetch_apna2_batch_detail(batch_id: str, use_cache: bool = True) -> Dict[str,
         logger.warning(f"Failed fetching apna2 batch {bid}: {exc}")
         return {"success": False, "error": str(exc)}
 
-    raw_lecs = sorted(
-        [l for l in (data.get("lectures") or []) if isinstance(l, dict)],
-        key=lambda x: int(x.get("orderIdx") or 0),
-    )
-
-    lectures: List[Dict[str, str]] = []
-    for lec in raw_lecs:
-        lurl = _resolve_lecture_url(lec)
-        if not lurl or not lurl.startswith(("http://", "https://")):
-            continue
-        ltitle = re.sub(r"\s+", " ", str(lec.get("title") or "Untitled")).strip()
-        lectures.append({
-            "id": str(lec.get("id") or ""),
-            "title": ltitle,
-            "url": lurl,
-            "fallback_url": str(lec.get("link") or "").strip(),
-        })
-
-    # Partition large batches (up to 730+ lectures) into clean selectable parts of 100 lectures
-    parts: List[Dict[str, Any]] = []
-    for idx in range(0, len(lectures), _CHUNK_SIZE):
-        chunk = lectures[idx : idx + _CHUNK_SIZE]
-        start_num = idx + 1
-        end_num = idx + len(chunk)
-        p_idx = len(parts)
-        parts.append({
-            "index": p_idx,
-            "name": f"Part {p_idx + 1} ({start_num}-{end_num})",
-            "start": start_num,
-            "end": end_num,
-            "total": len(chunk),
-            "items": chunk,
-        })
-
-    batch = {
-        "id": str(data.get("id") or bid),
-        "name": re.sub(r"\s+", " ", str(data.get("name") or data.get("title") or bid)).strip(),
-        "total_videos": len(lectures),
-        "raw_note_count": len(data.get("notes") or []),
-        "lectures": lectures,
-        "parts": parts,
-    }
+    batch = _parse_apna2_batch_dict(data, bid=bid)
     return _cache_set(cache_key, {"success": True, "batch": batch})
 
 
@@ -307,7 +364,11 @@ def collect_apna2_topics(
     return out
 
 
-def build_apna2_txt_export(batch: Dict[str, Any], part_index: int = -1) -> Tuple[str, Dict[str, int]]:
+def build_apna2_txt_export(
+    batch: Dict[str, Any],
+    part_index: int = -1,
+    include_notes: bool = False,
+) -> Tuple[str, Dict[str, int]]:
     """Builds a hierarchical Batch .txt file compatible with core.parse_batch_txt_tree."""
     parts = batch.get("parts", [])
     if part_index >= 0:
@@ -328,10 +389,16 @@ def build_apna2_txt_export(batch: Dict[str, Any], part_index: int = -1) -> Tuple
             lines.append(f"{it['title']} : {it['url']}")
             vid_cnt += 1
 
+    pdf_cnt = 0
     if part_index < 0:
+        if include_notes and batch.get("notes"):
+            lines.append("📁 Batch Notes PDF")
+            for n in batch["notes"]:
+                lines.append(f"{n['title']} : {n['url']}")
+                pdf_cnt += 1
         lines.append("📁 CS Subject Notes PDF")
         for pdf_title, pdf_url in SUBJECT_NOTE_PDFS:
             lines.append(f"{pdf_title} : {pdf_url}")
+            pdf_cnt += 1
 
-    pdf_cnt = len(SUBJECT_NOTE_PDFS) if part_index < 0 else 0
     return "\n".join(lines), {"videos": vid_cnt, "pdfs": pdf_cnt, "total": vid_cnt + pdf_cnt}
