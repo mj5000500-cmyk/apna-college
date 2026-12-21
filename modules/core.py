@@ -733,11 +733,18 @@ async def download_drm_mpd(url: str, name: str, keys: list = None, quality: str 
     else:
         cmd_args.extend(["-sv", "for=best", "-sa", "for=best"])
 
-    # Headers for ClassPlus / Testbook / CDN
-    if any(x in url.lower() for x in ["classplus", "media-cdn", "testbook"]):
+    # Headers for ClassPlus / Testbook / PWW StreamVideo / CDN
+    u_low = url.lower()
+    if any(x in u_low for x in ["classplus", "media-cdn", "testbook"]):
         cmd_args.extend([
             "-H", "Referer: https://web.classplusapp.com/",
             "-H", "Origin: https://web.classplusapp.com",
+            "-H", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        ])
+    elif "streamvideo.co.in" in u_low:
+        cmd_args.extend([
+            "-H", "Referer: https://pww.sarkarkiiresult.online/",
+            "-H", "Origin: https://pww.sarkarkiiresult.online",
             "-H", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         ])
     else:
@@ -864,6 +871,9 @@ def _build_stream_headers(url: str) -> dict:
     if any(x in u_low for x in ["classplus", "media-cdn", "testbook", "cpvod", "tencdn"]):
         headers["Referer"] = "https://web.classplusapp.com/"
         headers["Origin"] = "https://web.classplusapp.com"
+    elif "streamvideo.co.in" in u_low:
+        headers["Referer"] = "https://pww.sarkarkiiresult.online/"
+        headers["Origin"] = "https://pww.sarkarkiiresult.online"
     return headers
 
 

@@ -601,6 +601,9 @@ def resolve_pww_stream(url: str, user_id: int = 0, explicit_token: str = "") -> 
 
     s = _make_session(tok)
 
+    proxy_fallback = ""
+    proxy_keys: List[str] = []
+
     # 1. Primary resolver endpoint (/api/resolve/video-url-details)
     try:
         resp = s.get(
@@ -617,18 +620,17 @@ def resolve_pww_stream(url: str, user_id: int = 0, explicit_token: str = "") -> 
             timeout=25,
         )
         if resp.ok:
-            payload = resp.json()
-            stream_url = _normalize_yt_url(
-                str(
-                    payload.get("directUrl")
-                    or payload.get("url")
-                    or payload.get("streamUrl")
-                    or payload.get("rawurl")
-                    or ""
-                ).strip()
-            )
+            payload = resp.json() or {}
+            pdata = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+            candidates: List[str] = []
+            for src in (payload, pdata):
+                for key_name in ("url", "rawurl", "streamUrl", "directUrl"):
+                    val = _normalize_yt_url(str(src.get(key_name) or "").strip())
+                    if val and val.startswith(("http://", "https://")) and val not in candidates:
+                        candidates.append(val)
+
             keys: List[str] = []
-            ck_map = payload.get("clearKeys") or (payload.get("data") or {}).get("clearKeys") or {}
+            ck_map = payload.get("clearKeys") or pdata.get("clearKeys") or {}
             if isinstance(ck_map, dict):
                 for kid, key in ck_map.items():
                     if kid and key:
@@ -636,13 +638,20 @@ def resolve_pww_stream(url: str, user_id: int = 0, explicit_token: str = "") -> 
             if not keys and payload.get("clearkey") and ":" in str(payload.get("clearkey")):
                 keys.append(str(payload.get("clearkey")).strip())
 
-            if payload.get("success") and stream_url:
+            direct_urls = [u for u in candidates if "streamvideo.co.in" not in u.lower()]
+            proxy_urls = [u for u in candidates if "streamvideo.co.in" in u.lower()]
+            if proxy_urls:
+                proxy_fallback = proxy_urls[0]
+                proxy_keys = keys
+
+            if payload.get("success") and direct_urls:
+                chosen = direct_urls[0]
                 return {
                     "success": True,
-                    "url": stream_url,
-                    "fallback_url": "",
+                    "url": chosen,
+                    "fallback_url": proxy_fallback,
                     "keys": keys,
-                    "media_type": "PWW Portal (CloudFront)" if "youtube" not in stream_url else "PWW YouTube",
+                    "media_type": "PWW Portal (CloudFront)" if "youtube" not in chosen else "PWW YouTube",
                 }
     except Exception as exc:
         logger.warning(f"PWW resolve/video-url-details error: {exc}")
@@ -697,11 +706,28 @@ def resolve_pww_stream(url: str, user_id: int = 0, explicit_token: str = "") -> 
                 return {
                     "success": True,
                     "url": full_url,
-                    "fallback_url": "",
-                    "keys": keys,
+                    "fallback_url": proxy_fallback,
+                    "keys": keys or proxy_keys,
                     "media_type": "PWW Portal (OTP)",
                 }
     except Exception as exc:
+        if proxy_fallback:
+            return {
+                "success": True,
+                "url": proxy_fallback,
+                "fallback_url": "",
+                "keys": proxy_keys,
+                "media_type": "PWW Portal (Proxy)",
+            }
         return {"success": False, "error": f"PWW fallback error: {exc}"}
+
+    if proxy_fallback:
+        return {
+            "success": True,
+            "url": proxy_fallback,
+            "fallback_url": "",
+            "keys": proxy_keys,
+            "media_type": "PWW Portal (Proxy)",
+        }
 
     return {"success": False, "error": "Could not resolve PWW stream URL (token expired or unauthorized)."}
